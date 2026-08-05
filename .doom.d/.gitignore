@@ -1,0 +1,9 @@
+# Generated or downloaded by Doom, not configuration.
+*.elc
+*.stale-backup
+.agent-shell/
+debug-adapters/
+ghostel/
+tree-sitter/
+# Auto-cloned by init.el; doom-meow is a nested git repo.
+modules/
