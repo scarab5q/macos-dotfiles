@@ -28,6 +28,7 @@
     format = ssh
 [gpg "ssh"]
 	allowedSignersFile = /Users/scarab5q/.gitallowedsigners
+	program = /Users/scarab5q/scripts/ssh-keygen-secretive
 
 [core]
 	pager = delta

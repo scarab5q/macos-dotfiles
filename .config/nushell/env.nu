@@ -6,8 +6,13 @@ $env.HOMEBREW_PREFIX = "/opt/homebrew"
 $env.HOMEBREW_CELLAR = "/opt/homebrew/Cellar"
 $env.HOMEBREW_REPOSITORY = "/opt/homebrew"
 
+# XDG. nu resolves its own config dir before env.nu runs, so this is for child
+# processes, not nushell itself (~/Library/Application Support/nushell is
+# symlinked at ~/.config/nushell to cover that).
+$env.XDG_CONFIG_HOME = ($env.HOME | path join ".config")
+
 # Editor
-$env.EDITOR = "nvim"
+$env.EDITOR = "hx"
 
 # Ripgrep config
 $env.RIPGREP_CONFIG_PATH = ($env.HOME | path join ".ripgreprc")
@@ -22,11 +27,17 @@ $env.ARQ = ($env.REPOS | path join "arq")
 $env.PUSH_FORMAT_CHECK = "0"
 $env.HISTORY_IGNORE = "(doppler secrets set*)"
 $env.FORMAT_ON_COMMIT = "0"
+# 1Password item ids and other account identifiers belong in ~/.secrets
+# (loaded below), not in a tracked file.
 
 # GPG TTY (needed for pinentry on commits/signs). Guarded — `tty` exits 1 when
 # stdin isn't a terminal (e.g. when nu runs via `nu -c` from a script), which
 # would otherwise abort env.nu evaluation.
-$env.GPG_TTY = (try { ^tty | str trim } catch { "" })
+$env.GPG_TTY = (
+    try {
+        ^tty | str trim
+    } catch { "" }
+)
 
 # Brew shellenv side-effects (PREFIX/CELLAR/REPOSITORY are set above)
 $env.MANPATH = "/opt/homebrew/share/man:"
@@ -47,10 +58,13 @@ $env.PATH = (
     | prepend "/usr/local/bin"
     | prepend "/opt/homebrew/bin"
     | prepend "/opt/homebrew/sbin"
+    | prepend ($env.REPOS | path join "jackscripts/bin")
     | prepend ($env.HOME | path join ".local/bin")
+    | prepend ($env.HOME | path join ".local/share/steel/bin")
     | prepend ($env.HOME | path join "scripts")
     | prepend ($env.BUN_INSTALL | path join "bin")
     | prepend ($env.GOPATH | path join "bin")
+    | prepend ($env.HOME | path join ".emacs.d/bin") # doom, doomscript
     | append "/Applications/WezTerm.app/Contents/MacOS"
     | uniq
 )
@@ -61,24 +75,17 @@ carapace _carapace nushell | save --force ($nu.cache-dir | path join "carapace.n
 
 # SSH agent: point at Secretive's socket (Touch ID-backed keys in Secure Enclave).
 # Matches zsh's `export SSH_AUTH_SOCK=...` — no separate ssh-agent process needed.
-$env.SSH_AUTH_SOCK = ($env.HOME | path join "Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh")
+$env.SSH_AUTH_SOCK = (
+    $env.HOME
+    | path join "Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh"
+)
 
 # OrbStack: ships init scripts for bash/zsh/fish only — its setup is just
 # adding ~/.orbstack/bin to PATH (plus zsh completions we don't need here).
 $env.PATH = ($env.PATH | append ($env.HOME | path join ".orbstack/bin") | uniq)
 
-# Load ~/.secrets (zsh `export FOO=bar` style). zsh sources it directly; nu
-# can't, so we parse each `export NAME=VALUE` line, strip surrounding quotes,
-# and merge into the environment. Missing file = no-op (parity with zsh's
-# `[ -f ~/.secrets ] && source ~/.secrets`).
-let secrets_file = ($env.HOME | path join ".secrets")
-if ($secrets_file | path exists) {
-    open --raw $secrets_file
-    | lines
-    | parse "export {name}={value}"
-    | reduce -f {} { |it, acc| $acc | upsert $it.name ($it.value | str trim --char '"') }
-    | load-env
-}
+# Load ~/.secrets (op:// refs) into env via `op inject` on every shell start.
+source ~/.config/nushell/load-secrets.nu
 
 # Zoxide init (must be at end of env.nu)
 zoxide init nushell | save -f ~/.zoxide.nu

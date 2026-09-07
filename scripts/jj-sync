@@ -1,7 +1,7 @@
 #!/bin/bash
-# jj-sync — fetch latest trunk and restack a branch onto it, cleanly.
+# jj-sync — fetch latest trunk and restack branches onto it, cleanly.
 #
-# Backs the `jj sync` alias. Fixes two recurring papercuts that a bare
+# Backs the `jj sync` alias. Fixes papercuts that a bare
 # `jj rebase -b X -d trunk()` does NOT handle:
 #
 #   1. --skip-emptied: when a lower PR in your stack gets squash-merged into
@@ -11,29 +11,110 @@
 #   2. divergence repair: GitHub's "Update branch" button lands an empty
 #      "Merge branch 'dev' into <branch>" commit on origin. `jj git fetch` then
 #      makes your bookmark divergent (??), and `jj rebase -b <name>` can't act on
-#      a conflicted name. If the synced bookmark is divergent we keep YOUR local
-#      commit (<name>@git) and drop the remote merge side, then rebase.
-#      (Assumes solo branches — @git-wins would discard a collaborator's pushed
-#      commits. Fine for jack/* branches.)
+#      a conflicted name. We pick the NEWER of <name>@git / <name>@origin rather
+#      than assuming local wins — a force-push from another machine (or a rebase
+#      you pushed and then fetched) leaves @git stale, and blindly taking it
+#      silently reverts real work.
+#
+#   3. conflict reporting: `jj rebase` exits 0 even when it leaves conflicted
+#      commits behind. Rebasing a multi-commit stack can conflict in the middle
+#      (lockfiles are the usual culprit) and you would never know. We check
+#      afterwards and exit non-zero, naming the conflicted commits.
+#
+#   4. stack-scoped, sibling-safe: `jj rebase -b X` rebases the whole *branch*
+#      containing X, which drags in unrelated bookmarks that merely share a fork
+#      point with X — you end up rebasing (and conflicting) other people's work.
+#      Instead we rebase `roots(trunk()..X)`, i.e. the bottom of X's own stack,
+#      with -s so every commit above it follows. That moves a multi-commit
+#      bookmark (e.g. a branch that had a child PR merged into it) as one unit,
+#      keeps a stacked child attached to its parent PR, and leaves siblings alone.
+#
+#   5. multiple targets: pass several bookmarks to restack a whole set. Also
+#      verifies each target actually ended up descended from trunk().
 #
 # Usage:
-#   jj sync            # restack the current stack (@) onto trunk()
-#   jj sync jack/foo   # restack that bookmark/revset onto trunk()
+#   jj sync                        # restack the current stack (@) onto trunk()
+#   jj sync jack/foo               # restack that bookmark/revset
+#   jj sync jack/foo jack/bar      # restack several
 set -uo pipefail
 
-target=${1:-@}
-
 jj root >/dev/null 2>&1 || { echo "not inside a jj repo" >&2; exit 1; }
+
+if [ "$#" -eq 0 ]; then targets=("@"); else targets=("$@"); fi
+
+# Timestamp of a revision, for picking the newer side of a divergence.
+stamp() { jj log --ignore-working-copy --no-graph -r "$1" -T 'committer.timestamp()' 2>/dev/null; }
 
 echo "==> jj git fetch"
 jj git fetch || exit 1
 
-# If a named bookmark went divergent on fetch (e.g. a GitHub "Update branch"
-# merge landed on origin), prefer your local commit before rebasing.
-if [ "$target" != "@" ] && jj bookmark list "$target" 2>/dev/null | grep -q 'conflicted'; then
-  echo "==> '$target' diverged on fetch — resetting to local ($target@git), dropping remote merge"
-  jj bookmark set "$target" -r "$target@git"
+trunk_id=$(jj log --ignore-working-copy --no-graph -r 'trunk()' -T 'commit_id.short()')
+echo "==> trunk() is $trunk_id"
+
+for target in "${targets[@]}"; do
+  # Repair a bookmark that went divergent on fetch. Prefer whichever side is
+  # newer instead of assuming @git — see note 2 above.
+  if [ "$target" != "@" ] && jj bookmark list "$target" 2>/dev/null | grep -q 'conflicted'; then
+    git_at=$(stamp "$target@git")
+    origin_at=$(stamp "$target@origin")
+    if [ -n "$origin_at" ] && [[ "$origin_at" > "$git_at" ]]; then
+      keep="$target@origin"
+    else
+      keep="$target@git"
+    fi
+    echo "==> '$target' diverged on fetch — keeping the newer side ($keep)"
+    echo "    @git=${git_at:-none}  @origin=${origin_at:-none}"
+    jj bookmark set "$target" -r "$keep" || exit 1
+  fi
+
+  # Rebase the bottom of this target's own stack, not the whole fork-point
+  # "branch" — see note 4. Everything above the root follows automatically.
+  if [ "$target" = "@" ]; then
+    src='roots(trunk()..@)'
+  else
+    src="roots(trunk()..$target)"
+  fi
+
+  if [ -z "$(jj log --ignore-working-copy --no-graph -r "$src" -T 'commit_id' 2>/dev/null)" ]; then
+    echo "==> $target is already on trunk() — nothing to restack"
+    continue
+  fi
+
+  echo "==> jj rebase -s '$src' -d trunk() --skip-emptied   ($target)"
+  jj rebase -s "$src" -d 'trunk()' --skip-emptied || exit 1
+done
+
+# jj rebase exits 0 even when it leaves conflicts behind, so check explicitly.
+status=0
+for target in "${targets[@]}"; do
+  [ "$target" = "@" ] && continue
+
+  if ! jj log --ignore-working-copy --no-graph -r "$target & descendants($trunk_id)" \
+       -T '""' >/dev/null 2>&1 \
+     || [ -z "$(jj log --ignore-working-copy --no-graph -r "$target & descendants($trunk_id)" -T 'commit_id' 2>/dev/null)" ]; then
+    echo "!! $target is NOT descended from trunk() after rebase" >&2
+    status=1
+  fi
+done
+
+# Only report conflicts inside the stacks we were asked to sync. A repo-wide
+# `descendants(trunk()) & conflicts()` also surfaces unrelated branches, which
+# trains you to ignore the warning.
+conflicted=""
+for target in "${targets[@]}"; do
+  found=$(jj log --ignore-working-copy --no-graph \
+    -r "(::$target ~ ::trunk()) & conflicts()" \
+    -T 'commit_id.short() ++ " " ++ bookmarks ++ " :: " ++ description.first_line() ++ "\n"' 2>/dev/null)
+  [ -n "$found" ] && conflicted+="$found"
+done
+
+if [ -n "$conflicted" ]; then
+  echo "!! rebase left conflicts — resolve before pushing:" >&2
+  echo "$conflicted" >&2
+  echo "   (lockfiles: take trunk's copy then reinstall, do not hand-merge)" >&2
+  status=1
+else
+  echo "==> no conflicts"
 fi
 
-echo "==> jj rebase -b $target -d trunk() --skip-emptied"
-jj rebase -b "$target" -d 'trunk()' --skip-emptied
+exit $status

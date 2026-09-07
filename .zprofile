@@ -8,6 +8,7 @@ export EDITOR="nvim"
 # ~/scripts/refresh-secrets (a plain `export` file — no `op` calls at startup).
 export PATH="$HOME/scripts:$PATH"
 export PATH="/Users/scarab5q/.local/bin:$PATH"
+export PATH="$HOME/.local/share/steel/bin:$PATH"
 export HISTORY_IGNORE="(doppler secrets set*)"
 export REPOS=/Users/scarab5q/repos
 export ARROW=$REPOS/arrow

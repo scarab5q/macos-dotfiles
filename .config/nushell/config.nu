@@ -1,10 +1,14 @@
 # Nushell Configuration
+# 
 
+use std/util "path add"
+path add "~/.local/bin"
 
 $env.config = {
-  edit_mode: 'vi'
-  buffer_editor: 'hx'
-  keybindings: ($env.config.keybindings | append [
+    edit_mode: 'vi'
+    buffer_editor: 'hx'
+    # buffer_editor: ["emacsclient", "-s", "light", "-t"]
+    keybindings: ($env.config.keybindings | append [
     {
       name: clear_screen
       modifier: control
@@ -22,7 +26,6 @@ $env.config = {
       event: { send: OpenEditor }
     }
   ])
-
 }
 
 # ============================================================
@@ -31,7 +34,7 @@ $env.config = {
 
 # Config editing
 def zshconfig [] {
-   run-external $env.config.buffer_editor ($env.HOME | path join ".config/nvim")
+    run-external $env.config.buffer_editor ($env.HOME | path join ".config/nvim")
 }
 def nuconfig [] {
     run-external $env.config.buffer_editor ($env.HOME | path join ".config/nushell/config.nu")
@@ -48,16 +51,19 @@ def renu [] { exec nu }
 
 # Dotfiles management (bare git repo)
 def --wrapped cfg [...args] { ^git $"--git-dir=($env.HOME)/.cfg" $"--work-tree=($env.HOME)" ...$args }
-def --wrapped lazyconfig [...args] { lazygit $"--git-dir=($env.HOME)/.cfg" $"--work-tree=($env.HOME)" ...$args }
-alias lc = lazyconfig
+def --wrapped lzycfg [...args] { lazygit $"--git-dir=($env.HOME)/.cfg" $"--work-tree=($env.HOME)" ...$args }
+alias lc = lzycfg
 
 # Lazygit
 alias lg = lazygit
 
-# Rebuild the Steel-fork helix from source and refresh grammars
-def hx-steel-update [] {
-    git -C ~/src/helix-steel pull
-    cd ~/src/helix-steel; cargo xtask steel
+# Update the Steel-fork Helix while preserving unrelated local changes.
+def hx-update-steel [] {
+    git -C ~/src/helix-steel restore steel-docs.md
+    git -C ~/src/helix-steel pull --rebase --autostash
+    cd ~/src/helix-steel
+    cargo xtask steel
+    git restore steel-docs.md
     hx --grammar fetch
     hx --grammar build
 }
@@ -79,7 +85,6 @@ def branches [] {
 alias dall = direnv allow
 alias dedit = direnv edit
 
-
 # git / but
 alias gist = git status
 alias bust = but status
@@ -89,7 +94,7 @@ alias bu = but
 alias rd = bash ~/repos/arrow/scripts/start-docker.sh
 alias rdb = bash ~/repos/arrow/scripts/start-docker.sh --build
 def dockerstopall [] {
-    let containers = (docker ps -q | lines)
+    let containers = docker ps -q | lines
     if ($containers | is-not-empty) {
         docker stop ...$containers
         docker rm ...$containers
@@ -137,11 +142,15 @@ def runai [] {
 
 # iOS simulator clipboard sync (zsh had these as aliases with pipes;
 # nu aliases can't contain pipes, so they must be defs).
-def simcopy [] { pbpaste | xcrun simctl pbcopy booted }
-def simpaste [] { xcrun simctl pbpaste booted | pbcopy }
+def simcopy [] {
+    pbpaste | xcrun simctl pbcopy booted
+}
+def simpaste [] {
+    xcrun simctl pbpaste booted | pbcopy
+}
 
-# jj/just subcommand shortcuts. `jj` and `just` are themselves wrappers in this
-# config, so `def --wrapped ... ...$rest` forwards flags through correctly.
+# jj/just subcommand shortcuts. `just` is itself a wrapper in this config, so
+# `def --wrapped ... ...$rest` forwards flags through correctly.
 def --wrapped jjst [...rest] { jj st ...$rest }
 def --wrapped jst [...rest] { jj st ...$rest }
 def --wrapped jdev [...rest] { just dev ...$rest }
@@ -165,7 +174,7 @@ def cf [] {
 def --env y [...args] {
     let tmp = (mktemp -t "yazi-cwd.XXXXXX")
     yazi ...$args --cwd-file $tmp
-    let cwd = (open $tmp | str trim)
+    let cwd = open $tmp | str trim
     if ($cwd | is-not-empty) and $cwd != $env.PWD {
         cd $cwd
     }
@@ -180,7 +189,10 @@ def aws-mfa [
     --serial (-s): string = ""               # MFA serial ARN (auto-detected if not provided)
 ] {
     let mfa_serial = if ($serial | is-empty) {
-        let detected = (aws iam list-mfa-devices --profile $base_profile --query 'MFADevices[0].SerialNumber' --output text | str trim)
+        let detected = (
+            aws iam list-mfa-devices --profile $base_profile --query 'MFADevices[0].SerialNumber' --output text
+            | str trim
+        )
         if ($detected | is-empty) or $detected == "None" {
             error make {msg: "No MFA device found; pass --serial <mfa-serial-arn>"}
         }
@@ -229,6 +241,7 @@ source ~/.zoxide.nu
 # this priming `nu -c` invocations would not see mise's tools.
 mkdir ~/.cache/mise
 ^mise activate nu | save -f ~/.cache/mise/init.nu
+open ~/.cache/mise/init.nu | str replace --all "str upcase" "str uppercase" | save -f ~/.cache/mise/init.nu
 source ~/.cache/mise/init.nu
 mise_hook
 
@@ -237,14 +250,18 @@ source ~/.cargo/env.nu
 
 # Direnv hook (runs on directory change)
 $env.config.hooks.env_change.PWD = $env.config.hooks.env_change.PWD? | default []
-$env.config.hooks.env_change.PWD ++= [{||
-    if (which direnv | is-empty) { return }
-    direnv export json | from json | default {} | load-env
-    # Fix PATH if direnv modified it (becomes string, needs to be list)
-    if ($env.PATH | describe) == "string" {
-        $env.PATH = ($env.PATH | split row (char esep))
+$env.config.hooks.env_change.PWD ++= [
+    {||
+        if (which direnv | is-empty) { return }
+        direnv export json | from json | default {} | load-env
+        # Fix PATH if direnv modified it (becomes string, needs to be list)
+        if ($env.PATH | describe) == "string" {
+            $env.PATH = ($env.PATH | split row (char esep))
+        }
     }
-}]
+]
+
+# $env.config.hooks.pre_execution 
 
 # Atuin shell history
 source ~/.local/share/atuin/init.nu
@@ -262,42 +279,71 @@ source ~/.config/nushell/pg.nu
 # Just completions
 source ~/.config/nushell/just-completions.nu
 
+# jackscripts completions
+source ~/repos/jackscripts/nushell/linear-triage-sla-completions.nu
+source ~/repos/jackscripts/nushell/triage-completions.nu
+
 # ${UserConfigDir}/nushell/config.nu
 source $"($nu.cache-dir)/carapace.nu"
 
 # Git completions (from nu_scripts)
 use ~/.config/nushell/nu_scripts/custom-completions/git/git-completions.nu *
 
-# jj wrapper. Two jobs:
-#  1. `jj autoclear` dispatches to ~/scripts/jj-autoclear (jj 0.41 has no
-#     external-subcommand support, so we intercept here).
-#  2. Serialize every jj invocation with flock on a lockfile in the shared repo
-#     store. Multiple agents in separate jj workspaces share one .jj/repo (op
-#     log + commit store), so concurrent jj commands race and produce divergent
-#     operations/changes. One exclusive lock per repo makes them take turns.
-def --wrapped jj [...rest] {
-  # --ignore-working-copy: pure read, no snapshot op, so this lookup can't race.
-  let root = (^jj root --ignore-working-copy | complete)
-  let lock = (if $root.exit_code == 0 {
-    let link = ($root.stdout | str trim | path join ".jj/repo")
-    # Main workspace: .jj/repo is a dir. Secondary: a file pointing at the main
-    # repo. Either way all workspaces resolve to one lockfile.
-    let store = (if ($link | path type) == "dir" { $link } else { open --raw $link | str trim })
-    $store | path dirname | path join ".agent-jj.lock"
-  } else { null })
+def --env aws-1pass [
+    --base-profile(-b): string = "default"
+    --region(-r): string = "eu-west-2"
+    --duration(-d): int = 43200
+    --serial(-s): string = ""                # MFA device ARN; defaults to $env.AWS_MFA_SERIAL
+] {
+    for command in [aws op] {
+        if (which $command | is-empty) {
+            error make {msg: $"($command) not found"}
+        }
+    }
+    # The MFA device ARN carries the AWS account id, so it lives in ~/.secrets
+    # (AWS_MFA_SERIAL), not in this tracked file.
+    let serial = if ($serial | is-empty) { $env.AWS_MFA_SERIAL? | default "" } else { $serial }
+    if ($serial | is-empty) {
+        error make {msg: "No MFA serial: set AWS_MFA_SERIAL in ~/.secrets or pass --serial"}
+    }
 
-  let prog = (if (($rest | length) > 0) and (($rest | first) == "autoclear") {
-    [($env.HOME | path join "scripts/jj-autoclear")] ++ ($rest | skip 1)
-  } else {
-    ["jj"] ++ $rest
-  })
+    let otp = (^op item get AWS --otp | complete)
+    if $otp.exit_code != 0 {
+        error make {msg: "Failed to get TOTP from 1Password (item: AWS)"}
+    }
 
-  # -w 30: a hung network op (push/fetch) can't block other panes forever.
-  if $lock != null {
-    ^flock -x -w 30 $lock ...$prog
-  } else {
-    ^($prog | first) ...($prog | skip 1)
-  }
+    let session = (
+       ^aws sts get-session-token
+         --profile $base_profile
+         --serial-number $serial
+         --token-code ($otp.stdout | str trim)
+         --duration-seconds $duration
+       | complete
+     )
+
+    if $session.exit_code != 0 {
+        error make {msg: "Failed to get session token (bad MFA code? missing permission? wrong profile?)"}
+    }
+
+    let credentials = (
+       $session.stdout
+       | from json
+       | get Credentials
+     )
+
+    $env.AWS_ACCESS_KEY_ID = $credentials.AccessKeyId
+    $env.AWS_SECRET_ACCESS_KEY = $credentials.SecretAccessKey
+    $env.AWS_SESSION_TOKEN = $credentials.SessionToken
+    $env.AWS_REGION = $region
+    $env.AWS_DEFAULT_REGION = $region
+    $env.AWS_MFA_SESSION_EXPIRATION = $credentials.Expiration
+
+    ^aws configure set aws_access_key_id $credentials.AccessKeyId --profile mfa
+    ^aws configure set aws_secret_access_key $credentials.SecretAccessKey --profile mfa
+    ^aws configure set aws_session_token $credentials.SessionToken --profile mfa
+    ^aws configure set region $region --profile mfa
+
+    print $"AWS MFA session active, expires: ($credentials.Expiration)"
 }
 
 # ============================================================
@@ -320,5 +366,5 @@ $env.PATH = ($env.PATH | prepend ($env.HOME | path join ".atuin/bin"))
 
 if ($env.TERM_PROGRAM? == "iTerm.app") and ($env.ZELLIJ? | is-empty) {
     zellij
-    if ($env.ZELLIJ_AUTO_EXIT? == "true") { exit }
+    if $env.ZELLIJ_AUTO_EXIT? == "true" { exit }
 }

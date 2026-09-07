@@ -1,7 +1,29 @@
 onboarding = false
 
+[terminal]
+default_shell = "/opt/homebrew/bin/nu"
+shell_mode = "login"
+
 [keys]
 prefix = "ctrl+a"
+
+[[keys.command]]
+key = "prefix+f"
+type = "shell"
+command = "herdr plugin action invoke open-file-viewer --plugin herdr-file-viewer"
+description = "file viewer: split"
+
+[[keys.command]]
+key = "prefix+shift+f"
+type = "shell"
+command = "herdr plugin action invoke open-file-viewer-tab --plugin herdr-file-viewer"
+description = "file viewer: tab"
+
+[[keys.command]]
+key = "prefix+a"
+type = "plugin_action"
+command = "cloudmanic.herdr-plus.quick-actions"
+description = "herdr-plus: open agent tab"
 
 [experimental]
 pane_history = true
@@ -9,8 +31,11 @@ pane_history = true
 [ui]
 show_agent_labels_on_pane_borders = true
 
+agent_panel_sort = "priority"
+
 [ui.toast]
-delivery = "system"
+delivery = "off"
 
 [theme]
-name = "terminal"
+name = "solarized"
+auto_switch = false

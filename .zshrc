@@ -118,10 +118,23 @@ export RIPGREP_CONFIG_PATH="$HOME/.ripgreprc"
 
 export EDITOR='hx'
 
-# Cached 1Password secrets — interactive-shell only. Background non-interactive
-# shells (scripts, hooks, `bash -c`) don't need these. The file is the plain
-# `export` output of ~/scripts/refresh-secrets; re-run that script to refresh.
-[ -f ~/.secrets ] && source ~/.secrets
+# 1Password-backed secrets. Explicit only: run `refresh-secrets` when a shell
+# needs them. This avoids both per-pane startup prompts and plaintext disk cache.
+load-secrets() {
+  local quiet="${1:-}"
+  [[ -f ~/.secrets ]] || return 0
+  command -v op >/dev/null 2>&1 || {
+    [[ "$quiet" == "--quiet" ]] || echo "op CLI not found; secrets not loaded" >&2
+    return 1
+  }
+
+  local injected
+  injected="$(op inject -i ~/.secrets)" || {
+    [[ "$quiet" == "--quiet" ]] || echo "Failed to load secrets from 1Password" >&2
+    return 1
+  }
+  source <(printf '%s\n' "$injected")
+}
 
 # Compilation flags
 # export ARCHFLAGS="-arch $(uname -m)"
@@ -145,6 +158,8 @@ alias lazyconfig='lazygit --git-dir=$HOME/.cfg --work-tree=$HOME'
 alias lc='lazygit --git-dir=$HOME/.cfg --work-tree=$HOME'
 alias lg='lazygit'
 alias branches='git branch | grep -v "^\*" | fzf --height=20% --reverse --info=inline | xargs git checkout'
+# Update the Steel-fork Helix while preserving unrelated local changes.
+hx-update-steel() { git -C ~/src/helix-steel restore steel-docs.md && git -C ~/src/helix-steel pull --rebase --autostash && (cd ~/src/helix-steel && cargo xtask steel && git restore steel-docs.md) && hx --grammar fetch && hx --grammar build }
 alias dall='direnv allow'
 alias dedit='direnv edit'
 alias rd='~/repos/arrow/scripts/start-docker.sh'
@@ -164,20 +179,9 @@ alias pnpm="sfw pnpm"
 # alias bun="sfw bun"
 alias mcd="mkdir -p "$1" && cd "$1";"
 
-# Fetch secrets from 1Password and cache them in ~/.secrets
-# Run this once after login or when secrets rotate — avoids Touch ID on every shell
+# Explicit reload for the current shell after 1Password unlock or secret rotation.
 refresh-secrets() {
-  echo "Fetching secrets from 1Password (Touch ID required)..."
-  local openai_key
-  openai_key=$(op item get 5vjtbazh33oddjbodlkjbhifvi --fields password --reveal) || { echo "Failed to fetch from 1Password"; return 1; }
-
-  # Remove old cached value and append new one
-  sed -i '' '/^export OPENAI_API_KEY=/d' ~/.secrets
-  echo "export OPENAI_API_KEY=\"$openai_key\"" >> ~/.secrets
-
-  # Reload into current shell
-  source ~/.secrets
-  echo "Secrets refreshed and cached in ~/.secrets"
+  load-secrets && echo "Secrets loaded from 1Password"
 }
 alias simcopy='pbpaste | xcrun simctl pbcopy booted'
 alias simpaste='xcrun simctl pbpaste booted | pbcopy'
@@ -401,7 +405,9 @@ function aws-1pass() {
   local base_profile="default"
   local region="eu-west-2"
   local duration="43200"
-  local serial="arn:aws:iam::144392380677:mfa/1password"
+  # The MFA device ARN carries the AWS account id, so it lives in ~/.secrets
+  # (AWS_MFA_SERIAL), not in this tracked file.
+  local serial="${AWS_MFA_SERIAL:?set AWS_MFA_SERIAL in ~/.secrets}"
   local code out ak sk tok exp
 
   while [[ $# -gt 0 ]]; do
@@ -494,41 +500,6 @@ case ":$PATH:" in
 *) export PATH="$PNPM_HOME:$PATH" ;;
 esac
 # pnpm end
-
-# jj wrapper. Two jobs:
-#  1. `jj autoclear` dispatches to ~/scripts/jj-autoclear (jj 0.41 has no
-#     external-subcommand support, so we intercept here).
-#  2. Serialize every jj invocation with flock on a lockfile in the shared repo
-#     store. Multiple agents in separate jj *workspaces* share one .jj/repo (op
-#     log + commit store), so concurrent jj commands race and produce divergent
-#     operations/changes. One exclusive lock per repo makes them take turns.
-jj() {
-  local root link store lock
-  # --ignore-working-copy: pure read, no snapshot op, so this lookup can't race.
-  root=$(command jj root --ignore-working-copy 2>/dev/null)
-  if [ -n "$root" ]; then
-    link="$root/.jj/repo"
-    # Main workspace: .jj/repo is a dir. Secondary workspace: it's a file
-    # pointing at the main repo. Either way all workspaces resolve to one lock.
-    [ -d "$link" ] && store="$link" || store="$(cat "$link" 2>/dev/null)"
-    [ -n "$store" ] && lock="$(dirname "$store")/.agent-jj.lock"
-  fi
-
-  local -a cmd
-  if [ "${1:-}" = "autoclear" ]; then
-    shift
-    cmd=(command ~/scripts/jj-autoclear "$@")
-  else
-    cmd=(command jj "$@")
-  fi
-
-  # -w 30: a hung network op (push/fetch) can't block other panes forever.
-  if [ -n "$lock" ]; then
-    flock -x -w 30 "$lock" "${cmd[@]}"
-  else
-    "${cmd[@]}"
-  fi
-}
 
 # herdr session picker. Offers an fzf list of named herdr sessions to attach to.
 # Invoke manually (e.g. `herdr_session_picker` or the `hp` alias below) — it no

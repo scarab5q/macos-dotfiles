@@ -65,6 +65,8 @@
   :recipe (:host github :repo "dakra/ghostel"
            :files ("lisp/*.el" "etc" "assets" "src"
                    "build.zig" "build.zig.zon" "symbols.map")))
+(package! claude-code-ide
+  :recipe (:host github :repo "manzaltu/claude-code-ide.el"))
 ;; Needs `:editor evil', which is disabled in favour of `:editor meow'.
 ;; (package! evil-ghostel
 ;;   :recipe (:host github :repo "dakra/ghostel"
@@ -96,6 +98,15 @@
 (package! plz)
 (package! jsonian)
 (package! jmespath) ; optional, only if you want JSON query expressions
+;; Consult-GH + pr-review for reviewing GitHub pull requests in Emacs.
+(package! consult-gh
+  :recipe (:host github :repo "armindarvish/consult-gh" :branch "main"
+           :files ("consult-gh.el"
+                   "consult-gh-transient.el"
+                   "consult-gh-with-pr-review.el")))
+(package! ox-gfm)
+(package! yaml)
+(package! pr-review)
 
 ;; NOTE: meow itself is installed by the `:editor meow' module (auto-cloned in
 ;; init.el), so it is deliberately not declared here.

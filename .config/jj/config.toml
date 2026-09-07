@@ -1,8 +1,12 @@
 [aliases]
+# `jj l` — trunk plus just the stack you're on. The old default-log revset, now opt-in.
+l = ["log", "-r", "trunk() | (trunk()..@)"]
 # Diff the local bookmark at/behind @ against its remote-tracked counterpart.
 # Requires both to share history — run `jj git fetch` first if you suspect divergence.
 diff-remote = ["diff", "--from", "current_bookmark_remote()", "--to", "current_bookmark()"]
 push = ["git", "push", "-b"]
+# Unfinished experiment at ~/scripts/jj-push (push-all-that-differ). Not wired up:
+# it needs `jj bookmark track` handling for non-tracking remote bookmarks first.
 track = ["bookmark", "track"]
 thing = ["new", "trunk()"]
 # Fetch latest dev and re-peg a stack onto trunk(). No arg = current stack (@);
@@ -11,19 +15,15 @@ thing = ["new", "trunk()"]
 # commits) and repairs bookmark divergence from GitHub "Update branch" merges before
 # rebasing. jj never auto-rebases across a fetch, so this is the one-shot "pull + restack".
 sync = ["util", "exec", "--", "bash", "/Users/scarab5q/scripts/jj-sync"]
+# jj has no external-subcommand support, so `autoclear` is dispatched here rather
+# than from a shell wrapper. Backed by ~/scripts/jj-autoclear.
+autoclear = ["util", "exec", "--", "bash", "/Users/scarab5q/scripts/jj-autoclear"]
 
 
 [revset-aliases]
 "current_bookmark()" = "heads(bookmarks() & ::@)"
 "current_bookmark_remote()" = "heads(remote_bookmarks() & ::@)"
 "trunk" = "trunk()"
-
-
-[revsets]
-# Default `jj log` view: just trunk plus the stack you're currently on (@ and its
-# ancestors above trunk). Keeps the dozens of unrelated stale bookmarks out of the way.
-# Override anytime with an explicit `jj log -r '...'` (e.g. `-r 'all()'`).
-log = "trunk() | (trunk()..@)"
 
 
 [ui]

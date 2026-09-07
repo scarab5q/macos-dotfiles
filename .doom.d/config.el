@@ -29,6 +29,32 @@
 ;; refresh your font settings. If Emacs still can't find your font, it likely
 ;; wasn't installed correctly. Font issues are rarely Doom issues!
 
+;;; Symbol fallback --- keep terminal TUIs on one cell grid.
+
+;; Menlo is the default face here (`doom-font' is unset) and covers none of
+;; the Miscellaneous Technical block, where Claude Code's TUI markers live.
+;; Without this, Emacs falls back to whatever proportional face has them
+;; (Apple Symbols, then a proportional Nerd Font) and draws 5-6px glyphs into
+;; a 7px cell, shifting every affected line.  IosevkaTerm Nerd Font Mono is
+;; the only monospaced font installed here that covers the block.
+;;
+;; Safe block-wide because `use-default-font-for-symbols' is t: Menlo still
+;; wins for every symbol it does have (verified for U+2318/2325/2303/23CE,
+;; the Mac modifier keys), so this only catches glyphs Menlo is missing.
+;;
+;; NOT rescaled to close Iosevka's 6-vs-7px advance gap: `face-font-rescale-alist'
+;; scales the glyph box too, and at 7px advance the ascent+descent reached 18px
+;; against a 14px cell -- overflowing the line box, which reads worse than 1px
+;; of slack.  The two markers that actually show up constantly are handled
+;; exactly instead, by character substitution next to the ghostel config below.
+(set-fontset-font t '(#x2300 . #x23ff)
+                  (font-spec :family "IosevkaTerm Nerd Font Mono")
+                  nil 'prepend)
+;; ponytail: block-wide net rather than a per-glyph list -- Menlo's own
+;; coverage takes precedence anyway, so there is nothing to displace, and a
+;; marker Claude starts drawing needs no edit here.  Box drawing (U+2500-) and
+;; geometric shapes (U+25A0-) are already Menlo at 7 and are left alone.
+
 ;; There are two ways to load a theme. Both assume the theme is installed and
 ;; available. You can either set `doom-theme' or manually load a theme with the
 ;; `load-theme' function. This is the default:
@@ -129,7 +155,14 @@
 
 (after! lsp-mode
   (setq lsp-file-watch-threshold 20000
-        lsp-enable-suggest-server-download nil))
+        lsp-enable-suggest-server-download nil
+        ;; Start against the projectile root instead of prompting to "import"
+        ;; it. Each jj workspace under ~/masref/envs/<name>/<repo> is a distinct
+        ;; root that projectile resolves correctly (it knows `.jj'), so the
+        ;; prompt only ever asked a question with one right answer -- and
+        ;; dismissing it left the buffer with no server and `M-.' silently
+        ;; falling through to dumb-jump.
+        lsp-auto-guess-root t))
 
 (defun jack/xref-find-definition-or-references-at-mouse (event)
   "Find the clicked identifier, or its references when already at its definition."
@@ -158,6 +191,35 @@
 
 (global-set-key (kbd "s-<mouse-1>")
                 #'jack/xref-find-definition-or-references-at-mouse)
+
+(defun jack/lookup-definition-other-tab ()
+  "Jump to the definition of the symbol at point in a new tab.
+
+`xref' lands with `switch-to-buffer', which ignores
+`display-buffer-overriding-action', so the tab has to exist before the jump
+rather than being chosen by it. If the lookup then finds nothing or is
+aborted at the `consult-xref' prompt, the stray tab is closed again."
+  (interactive)
+  (let ((origin-buffer (current-buffer))
+        (origin-point (point)))
+    (tab-bar-new-tab)
+    (condition-case err
+        (progn
+          (call-interactively #'+lookup/definition)
+          (when (and (eq (current-buffer) origin-buffer)
+                     (= (point) origin-point))
+            (tab-bar-close-tab)))
+      (quit (tab-bar-close-tab) (signal 'quit nil))
+      (error (tab-bar-close-tab) (signal (car err) (cdr err))))))
+
+;; `C-x t .' mirrors the built-in `C-x 4 .' (other window) and `C-x 5 .'
+;; (other frame). `C-c k T' joins the `C-c k' lookup family, so meow's keypad
+;; reaches it as `SPC k T'.
+(global-set-key (kbd "C-x t .") #'jack/lookup-definition-other-tab)
+(global-set-key (kbd "C-c k T") #'jack/lookup-definition-other-tab)
+
+;; Only show the tab bar once there is more than one tab.
+(setq tab-bar-show 1)
 
 (defun jack/eval--read-and-track (reader marker stream)
   "Read from STREAM and update MARKER to the expression start."
@@ -371,6 +433,67 @@ When FILE is non-nil, open that request file."
         agent-shell-omp-environment
         (agent-shell-make-environment-variables :inherit-env t)))
 
+(defun jack/ghostel-copy-selection (&rest _)
+  "Copy an active ghostel selection to the clipboard, terminal-style.
+`ghostel-mouse-drag-or-set-region' leaves the region active after a drag, so
+this only has to push it to the kill ring; `select-enable-clipboard' carries it
+on to the system clipboard.  Copies via `ghostel--clean-copy-text' - the same
+cleaner `ghostel-readonly-copy' uses - so soft-wrap newlines and the trailing
+column padding do not come along.  The mark is left active, matching how a
+terminal keeps the selection visible after copying."
+  (when (use-region-p)
+    (kill-new (ghostel--clean-copy-text
+               (buffer-substring (region-beginning) (region-end))))))
+
+;; Claude Code's TUI markers live in a block Menlo has no glyphs for, so they
+;; would be drawn by a fallback face at the wrong size (see the fontset entry
+;; near the top of this file).  Substituting the *character* instead of the
+;; font sidesteps that: Menlo already has same-shape glyphs at exactly the
+;; cell metrics (12px, ascent 11, advance 7 -- identical to `a'), and U+25CF
+;; is what Claude Code itself drew before it switched to U+23FA.
+;; A display table only changes what is drawn, so yanking still yields the
+;; original character.
+(defconst jack/ghostel-glyph-substitutions
+  '((?\N{U+23FA} . ?\N{U+25CF})    ; message marker: technical -> black circle
+    (?\N{U+23BF} . ?\N{U+2570}))   ; tool-result branch -> rounded corner
+  "Alist of (FROM . TO) characters to redraw in ghostel buffers.
+FROM is a character Menlo lacks; TO is a Menlo glyph of the same shape.")
+
+(defun jack/ghostel-substitute-glyphs ()
+  "Redraw the TUI markers Menlo lacks as Menlo glyphs of the same shape.
+On `ghostel-mode-hook'.  Buffer text is untouched -- a display table
+affects rendering only -- so copying still yields the original character."
+  (unless buffer-display-table
+    (setq buffer-display-table (make-display-table)))
+  (pcase-dolist (`(,from . ,to) jack/ghostel-glyph-substitutions)
+    (aset buffer-display-table from (vector (make-glyph-code to)))))
+
+(add-hook 'ghostel-mode-hook #'jack/ghostel-substitute-glyphs)
+;; `global-emojify-mode' (Doom's `(emoji +unicode)') would otherwise replace
+;; U+23FA with an EmojiOne "record button" PNG via a `display' property, which
+;; beats both the fontset and the display table above.  A terminal is not prose.
+(after! emojify
+  (add-to-list 'emojify-inhibit-major-modes 'ghostel-mode))
+;; ponytail: only the two markers that appear constantly.  Everything else in
+;; the block rides the fontset fallback, which fits the cell height even
+;; though it is a pixel narrow.  Add a pair here if another marker looks off.
+
+(defun jack/ghostel-posn-col-row-use-window (args)
+  "Make `posn-col-row' measure in the *window's* cell size in ghostel buffers.
+ghostel forwards mouse press/drag/release to libghostty as (ROW . COL) from
+`posn-col-row', which by default divides pixel y by the *frame's* line
+height.  After `text-scale-decrease' a ghostel window's rows are shorter
+\(11px vs the frame's 14px), so the further down the window the pointer is,
+the more rows too high the reported cell lands -- a drag selects text above
+the mouse.  USE-WINDOW switches it to `window-font-height', which follows
+the text-scale face remap.  Other buffers are left alone."
+  (let ((win (posn-window (car args))))
+    (if (and (windowp win)
+             (with-current-buffer (window-buffer win)
+               (derived-mode-p 'ghostel-mode)))
+        (list (car args) t)
+      args)))
+
 (use-package! ghostel
   :commands (ghostel ghostel-project ghostel-project-list-buffers)
   :init
@@ -378,7 +501,58 @@ When FILE is non-nil, open that request file."
                             "--login")
         ghostel-macos-login-shell nil
         ghostel-module-directory (expand-file-name "ghostel/" doom-user-dir)
-        ghostel-module-auto-install 'download))
+        ghostel-module-auto-install 'download)
+  :config
+  ;; ponytail: the drag handler only.  Double/triple-click word and line
+  ;; selection goes through `ghostel-mouse-release-or-set-point' instead and
+  ;; would need its own advice; add it if multi-click select starts feeling
+  ;; broken by comparison.
+  (advice-add 'ghostel-mouse-drag-or-set-region :after
+              #'jack/ghostel-copy-selection)
+  ;; Mouse rows are wrong in text-scaled ghostel buffers; see the defun above.
+  (advice-add 'posn-col-row :filter-args
+              #'jack/ghostel-posn-col-row-use-window))
+
+(use-package! claude-code-ide
+  :bind ("C-c C-'" . claude-code-ide-menu)
+  :config
+  (setq claude-code-ide-terminal-backend 'ghostel
+        claude-code-ide-use-side-window t
+        claude-code-ide-window-side 'right
+        claude-code-ide-window-width 100
+        claude-code-ide-use-ide-diff t
+        claude-code-ide-enable-execute-code t
+        ;; CLAUDE_CODE_NO_FLICKER=1: Claude's flicker-free renderer.  Applies
+        ;; to sessions started from now on, not ones already running.
+        claude-code-ide-no-flicker t)
+  (claude-code-ide-emacs-tools-setup)
+  (advice-add 'claude-code-ide-mcp-handle-open-diff :around
+              #'jack/claude-code-ide-open-diff-keep-side-windows))
+
+(defun jack/claude-code-ide-open-diff-keep-side-windows (orig &rest args)
+  "Open Claude's ediff in the main window only, leaving side windows alone.
+The handler deletes every side window before `ediff-buffers' (to dodge
+\"Cannot split side window\") and afterwards restores only its own Claude
+window -- so the other Claude sessions' windows vanish and the diff takes
+the whole frame.  Neither step is needed here: Emacs 31's
+`ediff-setup-windows-plain' already hops from a selected side window to the
+first main window, and side windows carry `no-delete-other-windows', so its
+`delete-other-windows' leaves them be.  Turn the handler's deletion into a
+no-op for side windows and the A|B split lands in the main (left) window."
+  (cl-letf* ((real-delete-window (symbol-function 'delete-window))
+             ((symbol-function 'delete-window)
+              (lambda (&optional window)
+                (unless (window-parameter window 'window-side)
+                  (funcall real-delete-window window)))))
+    (apply orig args)))
+
+(defun jack/claude-code-ide-new-bottom ()
+  "Start a new Claude Code session in a bottom side window."
+  (interactive)
+  (let ((claude-code-ide-window-side 'bottom)
+        (claude-code-ide-window-height 18))
+    (call-interactively #'claude-code-ide)))
+
 
 ;; Needs `:editor evil', which is disabled in favour of `:editor meow'.
 ;; (use-package! evil-ghostel
@@ -512,6 +686,48 @@ commit."
                        candidates)))))
 
 
+(autoload 'consult-gh-transient "consult-gh-transient" nil t)
+;; GitHub PR review.
+(defun jack/consult-gh-sync-pr-review-account (user host)
+  "Keep pr-review's non-secret GitHub username in sync with `gh'."
+  (when (and (stringp user) (stringp host))
+    (setf (alist-get host pr-review-forges-alist nil nil #'equal)
+          `(github nil ,user))))
+
+(defun jack/consult-gh-pr-review-action (candidate)
+  "Open CANDIDATE in pr-review using the GitHub CLI API host."
+  (let ((consult-gh--auth-current-account
+         (when-let ((account consult-gh--auth-current-account))
+           (list (car account)
+                 (if (equal (cadr account) "github.com")
+                     "api.github.com"
+                   (cadr account))
+                 (caddr account)))))
+    (consult-gh-with-pr-review--pr-view-action candidate)))
+
+(use-package! consult-gh
+  :after consult
+  :commands consult-gh-transient
+  :custom
+  (consult-gh-show-preview t)
+  (consult-gh-preview-key "C-o")
+  (consult-gh-default-interactive-command #'consult-gh-transient)
+  (consult-gh-prioritize-local-folder nil)
+  (consult-gh-group-dashboard-by :reason)
+  :config
+  (require 'consult-gh-transient)
+  (require 'consult-gh-with-pr-review)
+  (setq consult-gh-with-pr-review-confirm-account nil)
+  (add-hook 'consult-gh-auth-post-switch-hook
+            #'jack/consult-gh-sync-pr-review-account)
+  (when-let ((account (consult-gh--auth-current-active-account)))
+    (jack/consult-gh-sync-pr-review-account (car account) (cadr account)))
+  (add-to-list 'savehist-additional-variables 'consult-gh--known-orgs-list)
+  (add-to-list 'savehist-additional-variables 'consult-gh--known-repos-list)
+  (consult-gh-enable-default-keybindings)
+  (consult-gh-with-pr-review-mode +1)
+  (setq consult-gh-pr-action #'jack/consult-gh-pr-review-action))
+
 ;; Agent/editor entrypoints.
 (autoload 'mcp-hub "mcp-hub" nil t)
 (autoload 'pi-coding-agent "pi-coding-agent" nil t)
@@ -529,9 +745,10 @@ commit."
 (map!
  :g
  "M-x" nil
- "U" nil
+ ;; "U" nil
  :leader
  :desc "M-x" "SPC" #'execute-extended-command
+ :desc "GitHub PR review" "g h" #'consult-gh-transient
 
  (:prefix ("e" . "eca")
   :desc "Start/switch ECA" "e" #'eca
@@ -554,6 +771,10 @@ commit."
            :desc "OMP rich chat" "p" #'pi-coding-agent
            :desc "Send region to agent" "r" #'agent-shell-send-region
            :desc "Send current file to agent" "f" #'agent-shell-send-current-file)
+          (:prefix ("c" . "claude")
+           :desc "New session below" "n" #'jack/claude-code-ide-new-bottom
+           :desc "Pick session" "s" #'claude-code-ide-list-sessions
+           :desc "Claude menu" "m" #'claude-code-ide-menu)
           (:prefix ("r" . "rest")
            :desc "Open resterm TUI" "t" #'jack/resterm
            :desc "Run current request file" "r" #'jack/resterm-run-current-file)
@@ -580,6 +801,55 @@ commit."
  (:prefix ("o" . "open")
   :desc "Ghostel project terminal" "t" #'ghostel-project))
 
+(map!
+ :leader
+ :desc "Focus left" "w h" #'windmove-left
+ :desc "Focus right" "w i" #'windmove-right
+ :desc "Focus up" "w e" #'windmove-up
+ :desc "Focus down" "w n" #'windmove-down)
+;; Meow's keypad copies prefix maps without the Which-Key descriptions that
+;; `map!' recorded for them. Resolve those descriptions at display time.
+(defun jack/meow-keypad--prefix-title (key)
+  (when (fboundp 'which-key--maybe-get-prefix-title)
+    (let ((key (substring-no-properties key))
+          (keys (meow--keypad-format-keys nil)))
+      (seq-some
+       (lambda (prefix)
+         (let ((title (which-key--maybe-get-prefix-title
+                       (string-join
+                        (seq-filter
+                         (lambda (part)
+                           (and (stringp part) (not (string-empty-p part))))
+                         (list prefix keys key))
+                        " "))))
+           (and (not (string-empty-p title)) title)))
+       (delq nil
+             (list
+              (and (stringp meow-keypad-leader-dispatch)
+                   meow-keypad-leader-dispatch)
+              (and (boundp 'doom-leader-key) doom-leader-key)))))))
+
+(defun jack/meow-keypad--name-prefixes (orig pairs &optional width)
+  (funcall
+   orig
+   (mapcar
+    (lambda (pair)
+      (if (equal (substring-no-properties (cdr pair)) "+prefix")
+          (if-let ((title (jack/meow-keypad--prefix-title (car pair))))
+              (cons (car pair)
+                    (propertize title 'face 'font-lock-keyword-face))
+            pair)
+        pair))
+    pairs)
+   width))
+
+(after! meow-keypad
+  (after! which-key
+    (unless (advice-member-p #'jack/meow-keypad--name-prefixes
+                             #'meow--describe-keymap-format)
+      (advice-add 'meow--describe-keymap-format
+                  :around #'jack/meow-keypad--name-prefixes))))
+
 
 ;;; Modal editing --- the `:editor meow' module, auto-cloned in init.el.
 ;;
@@ -600,6 +870,12 @@ this leaves stale bindings behind.  Bindings are *removed* rather than set to
 nil, so Motion state still falls through to the major mode's own keys."
   (dolist (char (number-sequence ?! ?~))
     (define-key keymap (vector char) nil t)))
+(defun send-buffer-to-workspace ()
+  (let* ((buffer) (current-buffer))
+    (source (get-current-persp)
+     (target (get-persp-get-by-name)))))
+
+
 
 (defun jack/set-keyboard-layout (layout)
   "Bind meow for LAYOUT, either `qwerty' or `colemak'.
@@ -622,6 +898,13 @@ Reuses the `:editor meow' module's own binding functions."
     ;; stays `meow-undo' -- it runs the real `undo', so chaining works and
     ;; `undo-redo' picks up the sequence correctly.
     (meow-normal-define-key '("U" . undo-redo))
+    ;; Vim's jumplist keys, onto `better-jumper' (already enabled by Doom's
+    ;; `doom/compat/+better-jumper.el', and reachable as `M-,'/`C-M-,'). Forward
+    ;; is `C-S-o', not `C-i': Emacs reads `C-i' as TAB, so binding it would break
+    ;; indentation and completion everywhere.
+    (meow-normal-define-key
+     '("C-o" . better-jumper-jump-backward)
+     '("C-S-o" . better-jumper-jump-forward))
     (setq jack/keyboard-layout layout))
   (message "Keyboard layout: %s" layout))
 

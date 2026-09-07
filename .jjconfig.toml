@@ -5,6 +5,7 @@ behavior = "own"
 
 [signing.backends.ssh]
 allowed-signers = "/Users/scarab5q/.gitallowedsigners"
+program = "/Users/scarab5q/scripts/ssh-keygen-secretive"
 
 [user]
 name = "Jack Denny"

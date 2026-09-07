@@ -45,9 +45,9 @@ args = ["start"]
 [language-server.lua-language-server]
 command = "lua-language-server"
 
-[language-server.taplo]
-command = "taplo"
-args = ["lsp", "stdio"]
+[language-server.tombi]
+command = "tombi"
+args = ["lsp"]
 
 [language-server.marksman]
 command = "marksman"
@@ -68,6 +68,9 @@ config = { enable_build_on_save = true, enable_inlay_hints = true, warn_style = 
 [language-server.nu-lsp]
 command = "nu"
 args = ["--lsp"]
+
+[language-server.steel]
+command = "steel-language-server"
 
 # ---- languages ----
 
@@ -151,14 +154,21 @@ auto-format = false
 
 [[language]]
 name = "toml"
-language-servers = ["taplo"]
-formatter = { command = "taplo", args = ["format", "-"] }
+language-servers = ["tombi"]
+formatter = { command = "tombi", args = ["format", "-"] }
 auto-format = true
 
 [[language]]
 name = "markdown"
 language-servers = ["marksman"]
 auto-format = false
+
+# Steel LSP + schemat formatting for Helix/Steel plugins (.scm).
+[[language]]
+name = "scheme"
+language-servers = ["steel"]
+formatter = { command = "schemat" }
+auto-format = true
 
 [[language]]
 name = "css"

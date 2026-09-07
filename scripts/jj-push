@@ -1,0 +1,102 @@
+#!/bin/bash
+# jj-push — push every local bookmark that differs from its remote, safely.
+#
+# Backs the `jj push` alias.
+#
+#   jj push                  # push all local bookmarks that differ from @origin
+#   jj push jack/foo         # push just that one (old `-b` behaviour)
+#   jj push --dry-run        # show what would be pushed, push nothing
+#
+# Why not plain `jj git push --tracked`: it has no exclude list, so it would
+# push branches that must never leave the machine — notably
+# jack/local-dev-mocks, which carries always-on local dev tweaks (mocks, lowered
+# Shift minimum) and rides atop whatever branch is active. Pushing it would leak
+# dev-only behaviour into a PR. --tracked also says nothing useful when a push is
+# refused, and jj refuses conflicted or empty-description commits.
+#
+# Skips, loudly:
+#   * NEVER_PUSH names below
+#   * bookmarks whose name is conflicted (??) — which target to push is ambiguous;
+#     run `jj sync <name>` (it repairs divergence) or `jj bookmark set` first
+#   * bookmarks whose commits above trunk() contain conflicts
+#   * bookmarks whose commits above trunk() have an empty description
+set -uo pipefail
+
+NEVER_PUSH=(
+  "jack/local-dev-mocks"
+)
+
+jj root >/dev/null 2>&1 || { echo "not inside a jj repo" >&2; exit 1; }
+
+dry_run=""
+args=()
+for a in "$@"; do
+  case "$a" in
+    --dry-run) dry_run="--dry-run" ;;
+    *) args+=("$a") ;;
+  esac
+done
+
+# Explicit bookmarks: preserve the old one-shot behaviour, no filtering.
+if [ "${#args[@]}" -gt 0 ]; then
+  flags=()
+  for b in "${args[@]}"; do flags+=(-b "$b"); done
+  exec jj git push ${dry_run:+$dry_run} "${flags[@]}"
+fi
+
+id_of() { jj log --ignore-working-copy --no-graph -r "$1" -T 'commit_id' 2>/dev/null; }
+
+# Local (non-remote) bookmark names.
+mapfile -t locals < <(jj bookmark list --all-remotes -T 'if(remote, "", name ++ "\n")' 2>/dev/null | sort -u | sed '/^$/d')
+
+to_push=()
+for name in "${locals[@]}"; do
+  for skip in "${NEVER_PUSH[@]}"; do
+    if [ "$name" = "$skip" ]; then
+      echo "-- skip $name (never pushed: local-only dev tweaks)"
+      continue 2
+    fi
+  done
+
+  if jj bookmark list "$name" 2>/dev/null | grep -q 'conflicted'; then
+    echo "-- skip $name (name is conflicted — run 'jj sync $name' first)"
+    continue
+  fi
+
+  local_id=$(id_of "$name")
+  remote_id=$(id_of "$name@origin")
+  [ -z "$local_id" ] && continue
+
+  # Only bookmarks that already exist on the remote. A local-only bookmark has
+  # nothing to "differ" from, and this repo carries ~100 of them (old branches,
+  # gitbutler/*, claude/*, ones whose remote was deleted after merge) — a bare
+  # `jj push` must not resurrect that as a hundred new remote branches. Creating
+  # a remote bookmark stays an explicit act: `jj push <name>`.
+  if [ -z "$remote_id" ]; then continue; fi
+  if [ "$local_id" = "$remote_id" ]; then continue; fi
+
+  # jj refuses to push conflicted or empty-description commits; say so up front
+  # rather than letting the whole push fail on one bad branch.
+  own="(::$name ~ ::trunk())"
+  if [ -n "$(jj log --ignore-working-copy --no-graph -r "$own & conflicts()" -T 'commit_id' 2>/dev/null)" ]; then
+    echo "-- skip $name (has conflicted commits — resolve first)"
+    continue
+  fi
+  if [ -n "$(jj log --ignore-working-copy --no-graph -r "$own & description(exact:'')" -T 'commit_id' 2>/dev/null)" ]; then
+    echo "-- skip $name (has a commit with an empty description)"
+    continue
+  fi
+
+  echo "++ $name ($(echo "$remote_id" | cut -c1-12) -> $(echo "$local_id" | cut -c1-12))"
+  to_push+=("$name")
+done
+
+if [ "${#to_push[@]}" -eq 0 ]; then
+  echo "nothing to push — every local bookmark matches its remote"
+  exit 0
+fi
+
+flags=()
+for b in "${to_push[@]}"; do flags+=(-b "$b"); done
+echo "==> jj git push ${dry_run} ${flags[*]}"
+exec jj git push ${dry_run:+$dry_run} "${flags[@]}"
