@@ -1,0 +1,17 @@
+#!/bin/sh
+# pre-commit hook for the dotfiles repo (~/.cfg, work tree ~).
+#
+# Installed into ~/.cfg/hooks/pre-commit by scripts/dotfiles-install.sh. Hooks are
+# not tracked by git, so re-run the installer (or copy this file) on a new machine.
+#
+# Refuses any commit whose staged changes contain something gitleaks recognises as
+# a secret. Git runs hooks from the top of the work tree with GIT_DIR set, so
+# gitleaks sees the bare repo through the normal git plumbing.
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed (brew install gitleaks); refusing to commit unscanned." >&2
+  exit 1
+fi
+
+# gitleaks 8.19+ syntax. --redact keeps the offending value out of the terminal.
+exec gitleaks git --pre-commit --staged --redact --no-banner
