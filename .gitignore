@@ -1,3 +1,202 @@
-.secrets
+# Ignore everything by default.
+#
+# This repo is a bare git dir (~/.cfg) whose work tree is the home directory, so
+# without this line `config status` and `config add -A` would see all of ~. Only
+# the paths whitelisted below are tracked. To track a new file either add it to
+# this list (and its parent directories, git needs each level un-ignored) or use
+# `config add -f <path>` once, after which git keeps following it.
+*
 
+# Never, even when forced by accident.
+.secrets
 .config/herdr/session-history.json
+.config/nushell/nu_scripts/
+**/.DS_Store
+
+# Directories git must be allowed to descend into.
+!/.config/
+!/.config/broot/
+!/.config/broot/launcher/
+!/.config/broot/launcher/bash/
+!/.config/broot/skins/
+!/.config/espanso/
+!/.config/espanso/config/
+!/.config/helix/
+!/.config/herdr/
+!/.config/jj/
+!/.config/lnav/
+!/.config/lnav/configs/
+!/.config/lnav/configs/default/
+!/.config/lnav/formats/
+!/.config/lnav/formats/installed/
+!/.config/nushell/
+!/.config/nushell/vendor/
+!/.config/nushell/vendor/autoload/
+!/.config/nvim/
+!/.config/nvim/claude-yank.nvim/
+!/.config/nvim/claude-yank.nvim/lua/
+!/.config/nvim/claude-yank.nvim/lua/claude-yank/
+!/.config/nvim/jj-stack.nvim/
+!/.config/nvim/lua/
+!/.config/nvim/lua/config/
+!/.config/nvim/lua/plugins/
+!/.config/nvim/snippets/
+!/.config/wezterm/
+!/.config/zellij/
+!/.config/zellij/layouts/
+!/.config/zellij/plugins/
+!/.doom.d/
+!/scripts/
+!/scripts/dotfiles/
+!/scripts/raycast/
+
+# Home
+!/.gitconfig
+!/.gitignore
+!/.jjconfig.toml
+!/.ripgreprc
+!/.zprofile
+!/.zshrc
+!/Brewfile
+!/README.md
+
+# Doom Emacs
+!/.doom.d/.gitignore
+!/.doom.d/config.el
+!/.doom.d/custom.el
+!/.doom.d/init.el
+!/.doom.d/packages.el
+
+# broot
+!/.config/broot/conf.hjson
+!/.config/broot/launcher/bash/br
+!/.config/broot/launcher/installed-v4
+!/.config/broot/skins/catppuccin-macchiato.hjson
+!/.config/broot/skins/catppuccin-mocha.hjson
+!/.config/broot/skins/dark-blue.hjson
+!/.config/broot/skins/dark-gruvbox.hjson
+!/.config/broot/skins/dark-orange.hjson
+!/.config/broot/skins/native-16.hjson
+!/.config/broot/skins/solarized-dark.hjson
+!/.config/broot/skins/solarized-light.hjson
+!/.config/broot/skins/white.hjson
+!/.config/broot/verbs.hjson
+
+# espanso (the match files are work-specific and stay local)
+!/.config/espanso/config/default.yml
+
+# Helix with the Steel plugin system
+!/.config/helix/config.toml
+!/.config/helix/helix.scm
+!/.config/helix/init.scm
+!/.config/helix/languages.toml
+!/.config/helix/req.scm
+
+# herdr (logs, sessions, plugin clones and state stay local)
+!/.config/herdr/config.toml
+
+# jj (per-repo configs under .config/jj/repos are machine-specific)
+!/.config/jj/config.toml
+!/.config/jj/oxlint-fix.sh
+
+# lnav
+!/.config/lnav/configs/default/de-keymap.json.sample
+!/.config/lnav/configs/default/default-keymap.json.sample
+!/.config/lnav/configs/default/default-theme.json.sample
+!/.config/lnav/configs/default/dracula.json.sample
+!/.config/lnav/configs/default/eldar.json.sample
+!/.config/lnav/configs/default/fr-keymap.json.sample
+!/.config/lnav/configs/default/grayscale.json.sample
+!/.config/lnav/configs/default/monocai.json.sample
+!/.config/lnav/configs/default/night-owl.json.sample
+!/.config/lnav/configs/default/solarized-dark.json.sample
+!/.config/lnav/configs/default/solarized-light.json.sample
+!/.config/lnav/configs/default/sv-keymap.json.sample
+!/.config/lnav/configs/default/uk-keymap.json.sample
+!/.config/lnav/configs/default/us-keymap.json.sample
+!/.config/lnav/formats/installed/nestjs-pino.json
+!/.config/lnav/formats/installed/pino_log.json
+
+# nushell (nu_scripts is a cloned upstream repo; history stays local)
+!/.config/nushell/config.nu
+!/.config/nushell/env.nu
+!/.config/nushell/load-secrets.nu
+!/.config/nushell/pg.nu
+!/.config/nushell/vendor/autoload/starship.nu
+!/.config/nushell/vendor/autoload/zoxide.nu
+
+# Neovim (LazyVim). nvim has its own .gitignore for its caches.
+!/.config/nvim/.gitignore
+!/.config/nvim/.luarc.json
+!/.config/nvim/.neoconf.json
+!/.config/nvim/LICENSE
+!/.config/nvim/README.md
+!/.config/nvim/init.lua
+!/.config/nvim/lazy-lock.json
+!/.config/nvim/lazyvim.json
+!/.config/nvim/stylua.toml
+!/.config/nvim/claude-yank.nvim/lua/claude-yank/init.lua
+!/.config/nvim/jj-stack.nvim/IMPLEMENTATION.md
+!/.config/nvim/lua/config/autocmds.lua
+!/.config/nvim/lua/config/keymaps.lua
+!/.config/nvim/lua/config/lazy.lua
+!/.config/nvim/lua/config/options.lua
+!/.config/nvim/lua/plugins/abolish.lua
+!/.config/nvim/lua/plugins/claude.lua
+!/.config/nvim/lua/plugins/colorscheme.lua
+!/.config/nvim/lua/plugins/dap.lua
+!/.config/nvim/lua/plugins/dashboard.lua
+!/.config/nvim/lua/plugins/doing.lua
+!/.config/nvim/lua/plugins/espanso.lua
+!/.config/nvim/lua/plugins/example.lua
+!/.config/nvim/lua/plugins/flash.lua
+!/.config/nvim/lua/plugins/git.lua
+!/.config/nvim/lua/plugins/leap.lua
+!/.config/nvim/lua/plugins/luasnip.lua
+!/.config/nvim/lua/plugins/mini-ai.lua
+!/.config/nvim/lua/plugins/monorepo.lua
+!/.config/nvim/lua/plugins/noeotest.lua
+!/.config/nvim/lua/plugins/noice.lua
+!/.config/nvim/lua/plugins/nushell.lua
+!/.config/nvim/lua/plugins/oxlint.lua
+!/.config/nvim/lua/plugins/refactoring.lua
+!/.config/nvim/lua/plugins/shfmt.lua
+!/.config/nvim/lua/plugins/sidekick.lua
+!/.config/nvim/lua/plugins/surround.lua
+!/.config/nvim/lua/plugins/treesitter-textobjects.lua
+!/.config/nvim/lua/plugins/typescript-keys.lua
+!/.config/nvim/lua/plugins/wayfinder.lua
+!/.config/nvim/lua/plugins/zellij.lua
+!/.config/nvim/lua/plugins/zig-lamp.lua
+!/.config/nvim/snippets/gitcommit.json
+!/.config/nvim/snippets/package.json
+
+# wezterm
+!/.config/wezterm/wezterm.lua
+
+# zellij (the wasm plugins are built artefacts, tracked on purpose)
+!/.config/zellij/config.kdl
+!/.config/zellij/layouts/default.kdl
+!/.config/zellij/layouts/vertical-tabs-left.kdl
+!/.config/zellij/plugins/vim-zellij-navigator.wasm
+!/.config/zellij/plugins/zellij-autolock.wasm
+!/.config/zellij/plugins/zellij-vertical-tabs.wasm
+!/.config/zellij/plugins/zellij-what-time.wasm
+
+# Scripts (personal tooling only; anything work-specific lives elsewhere)
+!/scripts/check.sh
+!/scripts/check_indicators.sh
+!/scripts/dotfiles-install.sh
+!/scripts/dotfiles/pre-commit
+!/scripts/handoff.sh
+!/scripts/jj-autoclear
+!/scripts/jj-push
+!/scripts/jj-sweep
+!/scripts/jj-sync
+!/scripts/jjj
+!/scripts/ssh-keygen-secretive
+!/scripts/raycast/simcopy.sh
+!/scripts/raycast/simpaste.sh
+!/scripts/rzf
+!/scripts/socket_checker.sh
+!/scripts/yaak-sync.py

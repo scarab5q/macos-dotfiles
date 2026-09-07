@@ -1,0 +1,40 @@
+theme = "catppuccin_mocha"
+
+[keys.normal]
+"}" = "goto_next_paragraph"
+"{" = "goto_prev_paragraph"
+"L" = "extend_to_line_end"
+"H" = "extend_to_line_start"
+"X" = "extend_line_above"
+g = { a = "code_action" }  # Maps `ga` to show possible code actions
+
+[keys.normal.space.q]
+"q" = ":write-quit-all"
+"Q" = ":quit!"
+
+[keys.select]
+"L" = "extend_to_line_end"
+"H" = "extend_to_line_start"
+"X" = "extend_line_above"
+
+[editor]
+cursorline = true
+rainbow-brackets = true
+line-number = "relative"
+scroll-lines = 1
+auto-pairs = false
+
+[editor.inline-diagnostics]
+cursor-line = "hint"
+
+[editor.lsp]
+display-messages = true
+display-inlay-hints = true
+
+[editor.cursor-shape]
+insert = "underline"
+normal = "block"
+select = "block"
+
+[editor.file-picker]
+hidden = true
