@@ -118,23 +118,18 @@ export RIPGREP_CONFIG_PATH="$HOME/.ripgreprc"
 
 export EDITOR='hx'
 
-# 1Password-backed secrets. Explicit only: run `refresh-secrets` when a shell
-# needs them. This avoids both per-pane startup prompts and plaintext disk cache.
+# 1Password-backed secrets, read from the login Keychain item "shell-secrets"
+# (JSON) that ~/scripts/refresh-secrets fills. Startup never calls `op`, so a new
+# shell gets no 1Password prompt and nothing is cached on disk.
 load-secrets() {
-  local quiet="${1:-}"
-  [[ -f ~/.secrets ]] || return 0
-  command -v op >/dev/null 2>&1 || {
-    [[ "$quiet" == "--quiet" ]] || echo "op CLI not found; secrets not loaded" >&2
+  local json
+  json="$(security find-generic-password -s shell-secrets -w 2>/dev/null)" || {
+    echo "no secrets in Keychain: run refresh-secrets" >&2
     return 1
   }
-
-  local injected
-  injected="$(op inject -i ~/.secrets)" || {
-    [[ "$quiet" == "--quiet" ]] || echo "Failed to load secrets from 1Password" >&2
-    return 1
-  }
-  source <(printf '%s\n' "$injected")
+  eval "$(print -r -- "$json" | jq -r 'to_entries[] | "export \(.key)=\(.value | @sh)"')"
 }
+load-secrets
 
 # Compilation flags
 # export ARCHFLAGS="-arch $(uname -m)"
@@ -179,9 +174,9 @@ alias pnpm="sfw pnpm"
 # alias bun="sfw bun"
 alias mcd="mkdir -p "$1" && cd "$1";"
 
-# Explicit reload for the current shell after 1Password unlock or secret rotation.
+# Re-read 1Password into the Keychain (one prompt), then load it into this shell.
 refresh-secrets() {
-  load-secrets && echo "Secrets loaded from 1Password"
+  ~/scripts/refresh-secrets && load-secrets
 }
 alias simcopy='pbpaste | xcrun simctl pbcopy booted'
 alias simpaste='xcrun simctl pbpaste booted | pbcopy'

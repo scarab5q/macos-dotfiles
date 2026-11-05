@@ -84,7 +84,7 @@ $env.SSH_AUTH_SOCK = (
 # adding ~/.orbstack/bin to PATH (plus zsh completions we don't need here).
 $env.PATH = ($env.PATH | append ($env.HOME | path join ".orbstack/bin") | uniq)
 
-# Load ~/.secrets (op:// refs) into env via `op inject` on every shell start.
+# Secrets from the Keychain (filled from 1Password by `refresh-secrets`); no `op` call here.
 source ~/.config/nushell/load-secrets.nu
 
 # Zoxide init (must be at end of env.nu)
