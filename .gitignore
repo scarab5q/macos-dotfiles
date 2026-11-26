@@ -35,6 +35,8 @@
 !/.config/nushell/**
 !/.config/nvim/
 !/.config/nvim/**
+!/.config/rex/
+!/.config/rex/**
 !/.config/wezterm/
 !/.config/wezterm/**
 !/.config/zellij/

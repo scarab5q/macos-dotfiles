@@ -47,3 +47,16 @@
 
 [diff]
 	colorMoved = default
+
+# Public Claude Code plugin marketplaces: fetch over HTTPS, not SSH.
+# Every running Claude session auto-fetches these in the same second; over SSH
+# each fetch asks Secretive for Touch ID, the ~200 prompts cancel each other,
+# and touching the sensor appears to do nothing.
+[url "https://github.com/nextlevelbuilder/"]
+	insteadOf = git@github.com:nextlevelbuilder/
+[url "https://github.com/DietrichGebert/"]
+	insteadOf = git@github.com:DietrichGebert/
+[url "https://github.com/PostHog/"]
+	insteadOf = git@github.com:PostHog/
+[url "https://github.com/devdotfast/"]
+	insteadOf = git@github.com:devdotfast/
