@@ -1,0 +1,7 @@
+# Global mise settings.
+
+[settings]
+# Read `.nvmrc`, `.node-version`, `.python-version` etc. in projects without
+# their own `mise.toml`. Replaces the old fnm PWD hook in nu config.
+idiomatic_version_file_enable_tools = ["node"]
+env_file = ".workspace.env"

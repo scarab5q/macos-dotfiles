@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Keep the spaces-jj Herdr mod (a fork of Herdr's shipped `spaces` mod) up to date.
+#
+# Herdr rewrites mods/spaces/ with its newest version on every start. This script
+# snapshots that onto the `upstream` bookmark of the fork's jj repo, rebases the
+# `patch` bookmark (our changes) onto it, runs `herdr-app check`, and only then
+# copies the result into mods/spaces-jj/. On a rebase conflict or a failed check it
+# deploys nothing and posts a macOS notification instead.
+#
+# Run by launchd (~/Library/LaunchAgents/dev.jack.herdr-spaces-jj-sync.plist)
+# whenever mods/spaces/ changes. Safe to run by hand; a no-op when nothing changed.
+set -euo pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+
+APP="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+UPSTREAM_DIR="$APP/mods/spaces"
+DEPLOY_DIR="$APP/mods/spaces-jj"
+SRC="$HOME/.local/share/herdr-mods/spaces-jj"
+# mod.json is ours (title + cloned_from), so it is not copied from upstream.
+UPSTREAM_FILES=(main.js gpui-kit.d.ts jsconfig.json)
+DEPLOY_FILES=(main.js jj.js mod.json gpui-kit.d.ts jsconfig.json)
+LOCK="$SRC/.jj/sync.lock"
+
+log() { echo "$(date '+%F %T') $*"; }
+notify() {
+  log "$1"
+  osascript -e "display notification \"$1\" with title \"spaces-jj sync\"" >/dev/null 2>&1 || true
+}
+
+# Herdr writes several files on start; let it finish before reading them.
+sleep 2
+
+# One run at a time (macOS has no flock). Never steal a lock automatically.
+if ! mkdir "$LOCK" 2>/dev/null; then
+  log "another sync holds $LOCK; skipping"
+  exit 0
+fi
+trap 'rmdir "$LOCK"' EXIT
+
+cd "$SRC"
+
+upstream_changed=0
+for f in "${UPSTREAM_FILES[@]}"; do
+  [[ -f "$UPSTREAM_DIR/$f" ]] || { log "missing $UPSTREAM_DIR/$f; skipping"; exit 0; }
+  if ! cmp -s "$UPSTREAM_DIR/$f" <(jj file show --ignore-working-copy -r upstream "$f"); then
+    upstream_changed=1
+  fi
+done
+
+if (( upstream_changed )); then
+  version="$(herdr-app --version 2>/dev/null | awk '{print $2}')"
+  log "upstream spaces changed (herdr ${version:-unknown}); rebasing patch"
+  jj new upstream -m "upstream: spaces ${version:-unknown}"
+  for f in "${UPSTREAM_FILES[@]}"; do cp "$UPSTREAM_DIR/$f" "$f"; done
+  jj bookmark set upstream -r @
+  jj rebase -s patch -o upstream
+  jj edit patch
+  if [[ -n "$(jj log --no-graph -r 'patch & conflicts()' -T 'change_id')" ]]; then
+    notify "Rebase conflict in $SRC. Run 'jj resolve' there, then rerun herdr-spaces-jj-sync."
+    exit 1
+  fi
+fi
+
+deploy_needed=0
+for f in "${DEPLOY_FILES[@]}"; do
+  cmp -s "$f" "$DEPLOY_DIR/$f" || deploy_needed=1
+done
+if (( ! deploy_needed )); then
+  log "spaces-jj up to date"
+  exit 0
+fi
+
+if ! check_output="$(herdr-app check "$SRC" 2>&1)"; then
+  log "$check_output"
+  notify "herdr-app check failed for spaces-jj; not deployed. See ~/Library/Logs/herdr-spaces-jj-sync.log"
+  exit 1
+fi
+
+for f in "${DEPLOY_FILES[@]}"; do cp "$f" "$DEPLOY_DIR/$f"; done
+log "deployed spaces-jj"
+(( upstream_changed )) && notify "Merged Herdr's spaces update into spaces-jj."
+exit 0

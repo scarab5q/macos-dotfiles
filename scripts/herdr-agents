@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Keep Claude Code agents running in Herdr across a Mac restart.
+#
+#   herdr-agents snapshot   record which Herdr terminal runs which Claude session
+#   herdr-agents restore    resume each recorded session in its terminal
+#   herdr-agents show       print the last snapshot
+#
+# A reboot ends every Herdr terminal. Herdr reopens each one as a plain shell at
+# the same address in its last folder, but never reruns the old command. The
+# snapshot maps terminal address -> Claude session id, so restore can type
+# `claude --resume <id>` back into the right terminal.
+#
+# launchd runs `snapshot` every few minutes and `restore` once at login
+# (~/Library/LaunchAgents/com.scarab5q.herdr-agents-*.plist).
+set -euo pipefail
+
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin"
+STATE_DIR="$HOME/.local/state/herdr-agents"
+SNAPSHOT="$STATE_DIR/snapshot.json"
+mkdir -p "$STATE_DIR"
+
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >&2; }
+
+# Session id of the Claude process with this pid. Claude records it in
+# ~/.claude/sessions/<pid>.json; fall back to a `--resume <id>` argument.
+session_id_for() {
+  local pid=$1 argv_json=$2 file="$HOME/.claude/sessions/$pid.json"
+  if [[ -f $file ]]; then
+    jq -r '.sessionId // empty' "$file"
+  else
+    jq -r 'index("--resume") as $i | if $i then .[$i + 1] else empty end' <<<"$argv_json"
+  fi
+}
+
+snapshot() {
+  local addresses entries='[]' address term pid argv cwd where sid
+  # Check every live terminal's foreground program: `hc ls` drops the agent
+  # label while Claude is running a tool, so it would miss busy agents.
+  addresses=$(hc ls | jq -r '.terminals[] | select(.state == "live") | .address')
+  for address in $addresses; do
+    term=$(hc get "$address") || continue
+    jq -e '.foreground.argv[0] // "" | endswith("/claude") or . == "claude"' <<<"$term" >/dev/null || continue
+    pid=$(jq -r '.foreground.pid // empty' <<<"$term")
+    [[ -n $pid ]] || continue
+    argv=$(jq -c '.foreground.argv // []' <<<"$term")
+    cwd=$(jq -r '.foreground.cwd // .cwd' <<<"$term")
+    where=$(jq -r '.labels.where // ""' <<<"$term")
+    sid=$(session_id_for "$pid" "$argv")
+    [[ -n $sid ]] || { log "skip $address ($where): no session id"; continue; }
+    entries=$(jq -c --arg a "$address" --arg s "$sid" --arg c "$cwd" --arg w "$where" \
+      '. + [{address: $a, sessionId: $s, cwd: $c, where: $w}]' <<<"$entries")
+  done
+
+  # Right after a reboot no terminal runs Claude yet. Writing then would erase
+  # the snapshot that restore still needs, so keep the old one.
+  if [[ $(jq length <<<"$entries") -eq 0 ]]; then
+    log "no Claude agents running; keeping previous snapshot"
+    return
+  fi
+  jq -n --argjson agents "$entries" '{takenAt: (now | todate), agents: $agents}' >"$SNAPSHOT.tmp"
+  mv -f "$SNAPSHOT.tmp" "$SNAPSHOT"
+  log "saved $(jq length <<<"$entries") agents"
+}
+
+# Wait for Herdr core after login; give up after 5 minutes.
+wait_for_core() {
+  local i
+  for i in $(seq 1 60); do
+    hc ls >/dev/null 2>&1 && return 0
+    sleep 5
+  done
+  log "Herdr core not reachable; nothing restored"
+  return 1
+}
+
+restore() {
+  local dry_run=${1:-}
+  [[ -f $SNAPSHOT ]] || { log "no snapshot at $SNAPSHOT"; return 1; }
+  wait_for_core
+  local live address sid cwd where
+  live=$(hc ls)
+  while IFS=$'\t' read -r address sid cwd where; do
+    if ! jq -e --arg a "$address" '.terminals[] | select(.address == $a and .state == "live")' <<<"$live" >/dev/null; then
+      log "skip $address ($where): terminal gone"
+      continue
+    fi
+    case $(hc get "$address" | jq -r '.foreground.argv[0] // ""') in
+      claude | */claude) log "skip $address ($where): already running Claude" ;;
+      *)
+        if [[ $dry_run == --dry-run ]]; then
+          log "would resume $sid in $address ($where)"
+        else
+          hc send "$address" "cd '$cwd'; claude --resume $sid"
+          log "resumed $sid in $address ($where)"
+        fi
+        ;;
+    esac
+  done < <(jq -r '.agents[] | [.address, .sessionId, .cwd, .where] | @tsv' "$SNAPSHOT")
+}
+
+case ${1:-} in
+  snapshot) snapshot ;;
+  restore) restore "${2:-}" ;;
+  show) jq . "$SNAPSHOT" ;;
+  *) echo "usage: herdr-agents snapshot | restore [--dry-run] | show" >&2; exit 2 ;;
+esac

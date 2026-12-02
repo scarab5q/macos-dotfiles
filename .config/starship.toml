@@ -1,0 +1,55 @@
+add_newline = false
+format = """
+$character\
+$directory\
+$git_branch$git_status\
+$custom\
+"""
+
+[character]
+success_symbol = "[➜](bold green)"
+error_symbol = "[➜](bold red)"
+format = "$symbol "
+
+# robbyrussell shows just the cwd basename
+[directory]
+format = "[$path]($style) "
+style = "cyan"
+truncation_length = 1
+truncate_to_repo = false
+truncation_symbol = ""
+
+# git:(branch) — mimics robbyrussell
+[git_branch]
+format = '[git:\(](bold blue)[$branch](red)[\)](bold blue) '
+only_attached = false
+
+[git_status]
+format = '[$all_status$ahead_behind]($style)'
+style = "bold yellow"
+conflicted = "= "
+ahead = "⇡${count} "
+behind = "⇣${count} "
+diverged = "⇕⇡${ahead_count}⇣${behind_count} "
+modified = "✗ "
+staged = "+ "
+untracked = ""
+stashed = ""
+deleted = ""
+renamed = ""
+
+# jj:(change_id bookmark [state]) — starship has no native jj module, so use custom.
+# Always shows change_id (the only stable handle for `jj edit`/`jj rebase`),
+# plus bookmarks when present, plus markers for conflict / divergent / empty.
+# `--ignore-working-copy` everywhere so the prompt never snapshots.
+[custom.jj]
+description = "jj change_id + bookmarks + working-copy state"
+when = "jj root --ignore-working-copy --quiet"
+command = '''jj log -r @ --no-graph --ignore-working-copy --color never -T 'change_id.shortest(8) ++ if(bookmarks, " " ++ bookmarks.join(",")) ++ if(conflict, " ✘") ++ if(divergent, " ⚠") ++ if(empty, " (empty)")' '''
+format = '[jj:\(](bold blue)[$output](red)[\)](bold blue) '
+ignore_timeout = true
+# NOTE: starship has no native "disable git_branch when in jj repo" toggle. In
+# colocated jj+git repos you'll see both git:(...) and jj:(...). If that gets
+# noisy, options are: (a) drop `$git_branch$git_status` from `format` above and
+# rely solely on jj output, or (b) switch to https://github.com/dmmulroy/jj-starship
+# (compiled binary that unifies both VCS displays). Defer for now.

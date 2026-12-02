@@ -1,0 +1,17 @@
+#!/bin/sh
+# Open markdown files in cmux, reusing this workspace's existing markdown pane as
+# extra tabs instead of stacking one more split per file.
+# ponytail: first markdown pane in the workspace wins; no pane picking, no config.
+set -e
+[ $# -ge 1 ] || { echo "usage: cmux-md <file.md> [more.md ...]" >&2; exit 2; }
+for f in "$@"; do
+  # recomputed per file: the first file creates the pane, the rest join it
+  pane=$(cmux tree --json | jq -r --arg ws "$CMUX_WORKSPACE_ID" \
+    '.windows[].workspaces[]|select(.id==$ws)|.panes[]
+     |select([.surfaces[].type]|index("markdown"))|.ref' | head -1)
+  surface=$(cmux markdown open "$f" --json | jq -r .surface_ref)
+  if [ -n "$pane" ]; then
+    cmux move-surface --surface "$surface" --pane "$pane" --focus false >/dev/null
+  fi
+  echo "OK $f -> ${pane:-new split} ($surface)"
+done

@@ -1,0 +1,13 @@
+# Launch nushell in every new Ghostty terminal (including every cmux tab).
+# Login shell stays zsh (per /etc/passwd) so macOS login items, brew shellenv,
+# and POSIX-expecting scripts still get the shell they expect.
+command = /Users/scarab5q/.local/bin/ghostty-nu
+env = NU_LIB_DIRS=/Users/scarab5q/.config/nushell/scripts
+
+# Terminal key remaps for Ghostty and cmux's Ghostty-backed terminals.
+keybind = alt+backspace=text:\x1b\x7f
+keybind = shift+enter=text:\n
+
+# Copy mouse selections straight to the system clipboard, like Claude Code does.
+# The default (true) only fills Ghostty's own selection buffer, which Cmd+V cannot paste on macOS.
+copy-on-select = clipboard

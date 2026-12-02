@@ -1,0 +1,6 @@
+**/.claude/settings.local.json
+.dev-logs/
+.config/nushell/history.txt
+.mcp.json
+justfile
+.justfile

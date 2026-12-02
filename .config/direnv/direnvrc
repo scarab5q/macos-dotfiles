@@ -1,0 +1,46 @@
+use_node() {
+  local version=${1:-}
+
+  if [ -z "$version" ] && [ -f .nvmrc ]; then
+    version=$(cat .nvmrc)
+  fi
+  if [ -z "$version" ] && [ -f .node-version ]; then
+    version=$(cat .node-version)
+  fi
+
+  if [ -z "$version" ]; then
+    log_error "No node version specified and no .nvmrc / .node-version found"
+    return 1
+  fi
+
+  # Prefer mise if installed (single source of truth, matches shell PATH).
+  if command -v mise >/dev/null 2>&1; then
+    local resolved
+    resolved=$(mise where "node@${version}" 2>/dev/null) || true
+    if [ -z "$resolved" ]; then
+      # Try installing on-demand; quiet on success, log on failure.
+      if mise install "node@${version}" >/dev/null 2>&1; then
+        resolved=$(mise where "node@${version}" 2>/dev/null) || true
+      fi
+    fi
+    if [ -n "$resolved" ]; then
+      export NODE_VERSION="$version"
+      PATH_add "${resolved}/bin"
+      PATH_add node_modules/.bin
+      return 0
+    fi
+    log_status "mise has no node@${version}; falling back to nvm"
+  fi
+
+  # Fallback: legacy nvm install layout.
+  local nvm_dir="${NVM_DIR:-$HOME/.nvm}"
+  local node_version_path
+  node_version_path=$(find "$nvm_dir/versions/node" -maxdepth 1 -type d -name "v${version}*" 2>/dev/null | sort -V | tail -1)
+  if [ -z "$node_version_path" ]; then
+    log_error "Node version $version not installed via mise or nvm. Run: mise install node@$version"
+    return 1
+  fi
+  export NODE_VERSION="$version"
+  PATH_add "$node_version_path/bin"
+  PATH_add node_modules/.bin
+}

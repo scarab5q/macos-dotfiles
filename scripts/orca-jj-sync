@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Label Orca worktrees with jj workspace info.
+
+jj keeps git HEAD detached, so Orca shows "Detached HEAD" and the repo name on every row.
+This sets each jj worktree's Orca title, comment and PR link from jj instead:
+
+  title    nearest bookmark below @ (not yet in trunk), else the env folder name
+  comment  "<bookmark> — <description>" of that change
+  pr       open PR for the bookmark, else the latest merged one (never cleared)
+
+Fields you edited by hand in Orca are kept: a field is only overwritten while Orca still
+generates it, or while it still equals what this script last wrote (state file below).
+jj is only read, with --ignore-working-copy, so no workspace is snapshotted.
+
+Usage: orca-jj-sync [--dry-run]
+"""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+STATE_FILE = Path.home() / ".local/state/orca-jj-sync.json"
+BOOKMARKED = "heads((::@ ~ ::trunk()) & bookmarks())"
+DESCRIBED = 'heads((::@ ~ ::trunk()) ~ description(exact:""))'
+TEMPLATE = 'separate(" ", local_bookmarks.map(|b| b.name())) ++ "\\t" ++ description.first_line() ++ "\\n"'
+
+
+def run(command, cwd=None):
+    return subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=True).stdout
+
+
+def orca(*arguments):
+    return json.loads(run(["orca", *arguments, "--json"]))["result"]
+
+
+def first_change(path, revset):
+    """(sorted bookmarks, description) of the first change jj lists for the revset, or None."""
+    output = run(["jj", "--ignore-working-copy", "log", "--no-graph", "-r", revset, "-T", TEMPLATE], cwd=path)
+    lines = output.splitlines()
+    if not lines:
+        return None
+    names, _, description = lines[0].partition("\t")
+    return sorted(names.split()), description
+
+
+def env_name(path, repo_name):
+    # Workspaces live at <env>/<repo> or directly at <env>.
+    return path.parent.name if path.name == repo_name else path.name
+
+
+def pull_requests(repo_path):
+    """bookmark -> PR number: the open PR, else the most recently merged one."""
+    prs = json.loads(
+        run(
+            ["gh", "pr", "list", "--state", "all", "--author", "@me", "--limit", "500",
+             "--json", "number,headRefName,state,mergedAt"],
+            cwd=repo_path,
+        )
+    )
+    open_prs = {pr["headRefName"]: pr["number"] for pr in prs if pr["state"] == "OPEN"}
+    merged = sorted((pr for pr in prs if pr["state"] == "MERGED"), key=lambda pr: pr["mergedAt"])
+    by_branch = {pr["headRefName"]: pr["number"] for pr in merged}
+    by_branch.update(open_prs)
+    return by_branch
+
+
+def linked_pr_number(linked):
+    if isinstance(linked, dict):
+        return linked.get("number")
+    return linked
+
+
+def desired_labels(worktree, repo):
+    path = Path(worktree["path"])
+    bookmarked = first_change(path, BOOKMARKED)
+    if bookmarked and bookmarked[0]:
+        bookmark = bookmarked[0][0]
+        comment = f"{bookmark} — {bookmarked[1]}" if bookmarked[1] else bookmark
+        return bookmark, bookmark, comment
+    described = first_change(path, DESCRIBED)
+    comment = described[1] if described else ""
+    title = None if worktree["isMainWorktree"] else env_name(path, Path(repo["path"]).name)
+    return None, title, comment
+
+
+def plan_field(name, current, wanted, owned, last_written):
+    """Return the flag value to set, 'kept' if a manual edit blocks it, or None if nothing to do."""
+    if wanted is None or current == wanted:
+        return None
+    if not owned and current != last_written.get(name):
+        return "kept"
+    return wanted
+
+
+def main():
+    dry_run = "--dry-run" in sys.argv[1:]
+    state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
+    repos = {repo["id"]: repo for repo in orca("repo", "list")["repos"]}
+    worktrees = orca("worktree", "list", "--limit", "1000")["worktrees"]
+    prs_by_repo = {}
+    failures = 0
+
+    for worktree in worktrees:
+        path = worktree["path"]
+        repo = repos.get(worktree["repoId"])
+        if repo is None or not (Path(path) / ".jj").exists():
+            continue
+        short = path.replace(str(Path.home()), "~")
+        last_written = state.get(path, {})
+        try:
+            bookmark, title, comment = desired_labels(worktree, repo)
+            if repo["id"] not in prs_by_repo:
+                prs_by_repo[repo["id"]] = pull_requests(repo["path"])
+            pr = prs_by_repo[repo["id"]].get(bookmark) if bookmark else None
+
+            changes, kept = {}, []
+            title_owned = worktree["displayNameMode"] == "automatic"
+            comment_owned = worktree["comment"] == ""
+            for name, current, wanted, owned in (
+                ("title", worktree["displayName"], title, title_owned),
+                ("comment", worktree["comment"], comment, comment_owned),
+            ):
+                decision = plan_field(name, current, wanted, owned, last_written)
+                if decision == "kept":
+                    kept.append(name)
+                elif decision is not None:
+                    changes[name] = decision
+            if pr is not None and linked_pr_number(worktree["linkedPR"]) != pr:
+                changes["pr"] = pr
+
+            notes = [f"{name} → {value!r}" for name, value in changes.items()]
+            notes += [f"kept manual {name}" for name in kept]
+            print(f"{short}: {', '.join(notes) if notes else 'unchanged'}")
+            if dry_run or not changes:
+                continue
+
+            command = ["orca", "worktree", "set", "--worktree", f"path:{path}", "--json"]
+            flags = {"title": "--display-name", "comment": "--comment", "pr": "--pr"}
+            for name, value in changes.items():
+                command += [flags[name], str(value)]
+            run(command)
+            state[path] = {**last_written, **{k: v for k, v in changes.items() if k != "pr"}}
+        except subprocess.CalledProcessError as error:
+            failures += 1
+            print(f"{short}: FAILED {' '.join(error.cmd[:3])}: {error.stderr.strip()}", file=sys.stderr)
+
+    if not dry_run:
+        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        STATE_FILE.write_text(json.dumps(state, indent=2))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

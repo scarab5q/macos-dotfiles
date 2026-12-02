@@ -20,15 +20,20 @@
 # Home-level files
 !/.gitconfig
 !/.gitignore
+!/.ideavimrc
 !/.jjconfig.toml
 !/.ripgreprc
 !/.zprofile
 !/.zshrc
 !/Brewfile
+!/CLAUDE.md
 !/README.md
 
 # Whole config directories
 !/.config/
+!/.config/starship.toml
+!/.config/aerospace/
+!/.config/aerospace/**
 !/.config/broot/
 !/.config/broot/**
 !/.config/nushell/
@@ -45,6 +50,41 @@
 !/.doom.d/**
 
 # Partially tracked directories
+!/.config/act/
+!/.config/act/actrc
+!/.config/atuin/
+!/.config/atuin/config.toml
+!/.config/btop/
+!/.config/btop/btop.conf
+!/.config/cmux/
+!/.config/cmux/cmux.json
+!/.config/cmux/settings.json
+!/.config/direnv/
+!/.config/direnv/direnvrc
+!/.config/gh-dash/
+!/.config/gh-dash/config.yml
+!/.config/ghostty/
+!/.config/ghostty/config
+!/.config/git/
+!/.config/git/ignore
+!/.config/glow/
+!/.config/glow/glow.yml
+!/.config/herdr-core/
+!/.config/herdr-core/config.toml
+!/.config/karabiner/
+!/.config/karabiner/karabiner.json
+!/.config/karabiner/assets/
+!/.config/karabiner/assets/complex_modifications/
+!/.config/karabiner/assets/complex_modifications/*.json
+!/.config/mise/
+!/.config/mise/config.toml
+!/.config/pgcli/
+!/.config/pgcli/config
+!/.config/tuios/
+!/.config/tuios/config.toml
+!/.config/zed/
+!/.config/zed/settings.json
+!/.config/zed/keymap.json
 !/.config/espanso/
 !/.config/espanso/config/
 !/.config/espanso/config/default.yml
@@ -70,8 +110,17 @@
 !/scripts/raycast/
 !/scripts/raycast/simcopy.sh
 !/scripts/raycast/simpaste.sh
+!/scripts/bb-req.clj
+!/scripts/browser-history.nu
 !/scripts/check.sh
 !/scripts/check_indicators.sh
+!/scripts/cmux-md
+!/scripts/file-to-clipboard
+!/scripts/herdr-agents
+!/scripts/herdr-spaces-jj-sync
+!/scripts/merge-postman-collections.mjs
+!/scripts/orca-jj-sync
+!/scripts/with-emacs
 !/scripts/dotfiles-install.sh
 !/scripts/handoff.sh
 !/scripts/jj-autoclear
