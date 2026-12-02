@@ -11,7 +11,8 @@ pcall(vim.keymap.del, "n", ",")
 map("n", ";", ":", { desc = "Command mode" })
 map("n", ":", ";", { desc = "Repeat f/t" })
 map("n", "U", "<c-r>")
-map("n", "Q", "@q")
+-- Native multicursor (0.13) owns Q, so macro q lives on <C-q>
+map("n", "<C-q>", "@q", { desc = "Run macro q" })
 
 -- Copy file path to clipboard
 map("n", "<leader>fy", function() vim.fn.setreg("+", vim.fn.expand("%:.")) end, { desc = "Yank file path" })

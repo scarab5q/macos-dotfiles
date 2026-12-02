@@ -3,10 +3,11 @@
 
 use std/util "path add"
 path add "~/.local/bin"
+path add "~/repos/worktrees"
 
 $env.config = {
     edit_mode: 'vi'
-    buffer_editor: 'hx'
+    buffer_editor: 'nvim'
     # buffer_editor: ["emacsclient", "-s", "light", "-t"]
     keybindings: ($env.config.keybindings | append [
     {
@@ -17,7 +18,7 @@ $env.config = {
       event: { send: ClearScreen }
     }
     {
-      # Ctrl+O: open the current command line in buffer_editor (hx). Vi mode
+      # Ctrl+O: open the current command line in buffer_editor. Vi mode
       # doesn't bind OpenEditor by default, so bind it across all modes.
       name: edit_in_buffer
       modifier: control
@@ -123,7 +124,7 @@ def ecl [...args] { emacsclient -a "" -c ...$args }
 alias j = just
 alias handoff = ~/scripts/handoff.sh
 alias ded = direnv edit
-alias checkai = hx /tmp/run.sh
+def checkai [] { ^$env.EDITOR /tmp/run.sh }
 alias npm = sfw npm
 alias pnpm = sfw pnpm
 
@@ -161,12 +162,13 @@ def --wrapped jdev [...rest] { just dev ...$rest }
 
 # Dotfiles picker with fzf (cf command)
 def cf [] {
-    let fmt = $"($env.HOME)/%(path)"
+    # Single-quoted: inside $"..." nushell would run `(path)` as a subexpression
+    let fmt = ($env.HOME + '/%(path)')
     let files = (git --git-dir=($env.HOME | path join ".cfg") --work-tree=$env.HOME ls-tree --full-tree -r --full-name HEAD --format $fmt
         | fzf -m --preview 'bat --color=always {}'
         | lines)
     if ($files | is-not-empty) {
-        hx ...$files
+        ^$env.EDITOR ...$files
     }
 }
 
@@ -239,9 +241,16 @@ source ~/.zoxide.nu
 # (so it tracks the installed mise binary), source it, then prime PATH right
 # away — `mise activate nu` only updates PATH via a pre-prompt hook, so without
 # this priming `nu -c` invocations would not see mise's tools.
+#
+# `source` reads the file at parse time, before any line here runs. When
+# several shells start together (Herdr restoring panes), one shell can parse
+# the file while another is mid-rewrite, see it empty, and fail with
+# "mise_hook not found". Write to a per-process temp file and rename it into
+# place: the rename is atomic, so readers always see a whole file.
 mkdir ~/.cache/mise
-^mise activate nu | save -f ~/.cache/mise/init.nu
-open ~/.cache/mise/init.nu | str replace --all "str upcase" "str uppercase" | save -f ~/.cache/mise/init.nu
+let mise_tmp = $"($env.HOME)/.cache/mise/init.nu.($nu.pid)"
+^mise activate nu | str replace --all "str upcase" "str uppercase" | save -f $mise_tmp
+mv -f $mise_tmp ~/.cache/mise/init.nu
 source ~/.cache/mise/init.nu
 mise_hook
 
@@ -282,6 +291,7 @@ source ~/.config/nushell/just-completions.nu
 # jackscripts completions
 source ~/repos/jackscripts/nushell/linear-triage-sla-completions.nu
 source ~/repos/jackscripts/nushell/triage-completions.nu
+source ~/repos/jackscripts/nushell/ws-sweep-completions.nu
 
 # ${UserConfigDir}/nushell/config.nu
 source $"($nu.cache-dir)/carapace.nu"
@@ -302,7 +312,9 @@ def --env aws-1pass [
     }
     # The MFA device ARN carries the AWS account id, so it lives in ~/.secrets
     # (AWS_MFA_SERIAL), not in this tracked file.
-    let serial = if ($serial | is-empty) { $env.AWS_MFA_SERIAL? | default "" } else { $serial }
+    let serial = if ($serial | is-empty) {
+        $env.AWS_MFA_SERIAL? | default ""
+    } else { $serial }
     if ($serial | is-empty) {
         error make {msg: "No MFA serial: set AWS_MFA_SERIAL in ~/.secrets or pass --serial"}
     }

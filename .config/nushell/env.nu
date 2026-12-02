@@ -12,7 +12,7 @@ $env.HOMEBREW_REPOSITORY = "/opt/homebrew"
 $env.XDG_CONFIG_HOME = ($env.HOME | path join ".config")
 
 # Editor
-$env.EDITOR = "hx"
+$env.EDITOR = "nvim"
 
 # Ripgrep config
 $env.RIPGREP_CONFIG_PATH = ($env.HOME | path join ".ripgreprc")
@@ -27,6 +27,9 @@ $env.ARQ = ($env.REPOS | path join "arq")
 $env.PUSH_FORMAT_CHECK = "0"
 $env.HISTORY_IGNORE = "(doppler secrets set*)"
 $env.FORMAT_ON_COMMIT = "0"
+# Cap vitest workers: parallel agent test runs each spawn ~1 worker per core
+# (~500 MB each) and exhaust memory. Vitest 4 reads this over config.
+$env.VITEST_MAX_WORKERS = "4"
 # 1Password item ids and other account identifiers belong in ~/.secrets
 # (loaded below), not in a tracked file.
 

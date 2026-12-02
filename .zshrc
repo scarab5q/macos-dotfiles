@@ -116,7 +116,7 @@ export RIPGREP_CONFIG_PATH="$HOME/.ripgreprc"
 # You may need to manually set your language environment
 # export LANG=en_US.UTF-8
 
-export EDITOR='hx'
+export EDITOR='nvim'
 
 # 1Password-backed secrets, read from the login Keychain item "shell-secrets"
 # (JSON) that ~/scripts/refresh-secrets fills. Startup never calls `op`, so a new

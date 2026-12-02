@@ -51,13 +51,13 @@ def --env pg-tables [] {
     pgq "select table_schema, table_name from information_schema.tables where table_schema not in ('pg_catalog', 'information_schema') order by 1, 2"
 }
 
-# Compose a query in helix (SQL highlighting via .sql extension), then run it
+# Compose a query in $EDITOR (SQL highlighting via .sql extension), then run it
 # against the current PGDATABASE and return a nushell table. Empty/unsaved = no-op.
 def --env pgedit [
     --db: string = ""  # database override for this call
 ] {
     let f = ($nu.temp-path | path join $"pgq-(random chars --length 8).sql")
-    hx $f
+    ^$env.EDITOR $f
     if ($f | path exists) {
         let sql = (open $f | str trim)
         rm -f $f

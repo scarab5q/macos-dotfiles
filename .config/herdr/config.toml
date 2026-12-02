@@ -25,6 +25,34 @@ type = "plugin_action"
 command = "cloudmanic.herdr-plus.quick-actions"
 description = "herdr-plus: open agent tab"
 
+# herdr-omni: fuzzy search workspaces, agent sessions (> prefix), actions; Ctrl+F searches transcripts
+[[keys.command]]
+key = "prefix+/"
+type = "shell"
+command = "\"$HERDR_BIN_PATH\" plugin pane open --plugin herdr-omni --entrypoint picker"
+description = "Open Herdr Omni"
+
+# herdr-nvim-nav: Alt-hjkl moves across herdr panes and nvim splits (nvim receives Ctrl-hjkl)
+[[keys.command]]
+key = "alt+h"
+type = "plugin_action"
+command = "herdr-nvim-nav.left"
+
+[[keys.command]]
+key = "alt+j"
+type = "plugin_action"
+command = "herdr-nvim-nav.down"
+
+[[keys.command]]
+key = "alt+k"
+type = "plugin_action"
+command = "herdr-nvim-nav.up"
+
+[[keys.command]]
+key = "alt+l"
+type = "plugin_action"
+command = "herdr-nvim-nav.right"
+
 [experimental]
 pane_history = true
 
